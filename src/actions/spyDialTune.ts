@@ -528,6 +528,10 @@ export class SpyDialTune extends SingletonAction<DialTuneSettings> {
       notifyPresetsChanged();
       const presets = await loadPresets(spyService.getJpActiveRegion()).catch(() => []);
       this.presets = presets;
+      // The station being listened to: its new antenna applies now, not at
+      // the next time it is chosen.
+      const edited = ok ? presets.find(pp => pp.name === q.name) : undefined;
+      if (edited && edited.freq === spyService.currentFreq) selectAntennaForPreset(edited);
       await streamDeck.ui.sendToPropertyInspector({
         action: 'presets', presets: presets as unknown as JsonObject[],
         antsel: antselConfig().hosts.length > 0, antselDefault: antselConfig().def,

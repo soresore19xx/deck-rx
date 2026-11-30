@@ -102,6 +102,7 @@ final class OptionsPanel: NSView {
             ((j["regions"] as? [String]) ?? []).joined(separator: ","),
             ((j["audioDevices"] as? [String]) ?? []).joined(separator: ","),
             j["connected"] == nil ? "-" : "c",
+            j["antenna"] == nil ? "-" : "n",
         ].joined(separator: "|")
     }
 
@@ -464,6 +465,11 @@ final class OptionsPanel: NSView {
         // clicking it again while it reads SAVED drops it.
         views.append(row("Auto gain", "autoGain", .bool))
         views.append(row("Station gain", "gainSave", .bool))
+        // The antenna selector's input (docs/antenna-selector.md), picked by
+        // hand: switches at once. Only with a selector configured.
+        if rx["antenna"] != nil {
+            views.append(row("Antenna", "rx.antenna", .menu({ ["ANT 1", "ANT 2", "ANT 3", "ANT 4"] })))
+        }
 
         // Receiver-wide settings, the ones the deck keeps in its Property
         // Inspector. Without them the window can drive the radio but not
@@ -548,10 +554,11 @@ final class OptionsPanel: NSView {
             server.append(editRow("Sync hub", "rx.syncHubs", width: S(112)))
         }
         // The antenna selector (docs/antenna-selector.md), Solo only like the
-        // sync hub. Empty is none; the default input is 0 (none) or 1-4.
+        // sync hub: where it is, and the input a preset without one of its own
+        // switches to. Not a switch itself — that is the RF group's Antenna row.
         if rx["antselHosts"] != nil {
-            server.append(editRow("Antenna sel", "rx.antselHosts", width: S(88)))
-            server.append(editRow("Default ANT", "rx.antselDefault", width: S(64)))
+            server.append(editRow("Antsel host", "rx.antselHosts", width: S(88)))
+            server.append(row("Default ANT", "rx.antselDefault", .menu({ ["off", "1", "2", "3", "4"] })))
         }
         inBox = false
         views.append(boxedGroup(server))

@@ -172,9 +172,10 @@ meanwhile goes up the next time the hub answers. See [Sync](sync.md).
 
 Optional. With a remote-controlled antenna switch, a preset can name the
 antenna its station is received on, and choosing the preset switches to it:
-give the switch's address in Options → SERVER → **Antenna sel** (and the input
+give the switch's address in Options → SERVER → **Antsel host** (and the input
 for presets with none of their own in **Default ANT**), then set a preset's
-**Antenna** in its Edit sheet. See [Antenna selector](antenna-selector.md).
+**Antenna** in its Edit sheet. Options → RF → **Antenna** shows the input in use
+and switches by hand. See [Antenna selector](antenna-selector.md).
 
 ## Copying it to another Mac
 

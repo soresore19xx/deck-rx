@@ -127,9 +127,10 @@ time the hub answers. What the hub is, how to run one and what it carries:
 
 Optional. With a remote-controlled antenna switch, a preset can name the
 antenna its station is received on, and choosing the preset switches to it:
-give the switch's address in Options → RECEIVER → **Antenna sel** (and the
+give the switch's address in Options → RECEIVER → **Antsel host** (and the
 input for presets with none of their own in **Default ANT**), then long-press a
-preset and fill in its **Antenna**. See [Antenna selector](antenna-selector.md).
+preset and fill in its **Antenna**. Options → RF → **Antenna** shows the input in
+use and switches by hand. See [Antenna selector](antenna-selector.md).
 
 ## Relaunching it from a Mac
 

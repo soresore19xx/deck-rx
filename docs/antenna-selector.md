@@ -33,16 +33,27 @@ Per device; they do not sync.
 
 | Receiver | Where |
 | --- | --- |
-| Solo | Options → SERVER → **Antenna sel** (the address) and **Default ANT**, applied on Enter |
-| iPad | Options → RECEIVER → **Antenna sel** (tap to enter) and **Default ANT** (pick from its list) |
+| Solo | Options → SERVER → **Antsel host** (the address, applied on Enter) and **Default ANT** (pick from its list) |
+| iPad | Options → RECEIVER → **Antsel host** (tap to enter) and **Default ANT** (pick from its list) |
 | plugin | `"antselHosts": "host"` and `"antselDefault": N` in `config.json`; read on every preset choice, so no restart |
 
-**Antenna sel** is `host` or `host:port`, or a URL; more than one,
+**Antsel host** is `host` or `host:port`, or a URL; more than one,
 comma-separated. Empty (the default) is no switch: nothing below happens, and
 the preset editors do not show an antenna.
 
 **Default ANT** is the input a preset without one of its own switches to, 1–4;
-0 (the default) leaves the switch where it is for such presets.
+off (0 in `config.json`, the default) leaves the switch where it is for such
+presets.
+
+Neither is a switch: they say where the switch is and what presets do. To
+switch by hand, use the Antenna row below.
+
+## Switching by hand
+
+Solo and the iPad have an **Antenna** row under RF in Options (shown with a
+selector configured): it shows the input the switch is on now, and picking
+ANT 1–4 there switches at once, whatever is tuned. The next preset chosen
+switches again as that preset says. The plugin has no such control.
 
 ## The antenna of a preset
 
@@ -68,11 +79,16 @@ Tune dial in preset mode, a preset key, a band button (or the Combo dial's band
 push) that lands on a preset, and the external knob's preset step. Tuning by
 other means — the VFO, the digits, a click on the trace — never switches.
 
+Also at once, without choosing the preset again: when the antenna of the
+preset being listened to is changed (Solo's Edit sheet, the iPad's long-press
+dialog, the Tune dial's settings), and, in Solo and on the iPad, when Default
+ANT or the address changes in Options while the receiver is on a preset.
+
 The tune never waits for the switch. Choices made in quick succession send
 only the last; if the switch is already on that input nothing is sent. What
 happened goes to the log under `[antsel]` (the plugin's log, or the system log
-for Solo and the iPad), including "no selector connected" when no listed host
-has it.
+for Solo and the iPad): the switch, "already there", or "no selector connected"
+when no listed host has it.
 
 ## Testing
 

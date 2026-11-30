@@ -104,7 +104,7 @@ async function selectOnce(n: number, hosts: string[], why: string): Promise<void
     if (st.json?.connected !== true) { missed.push(`${h}: no box`); continue; }
     lastHost = h;
     // Already there: the front buttons and the other apps move it too.
-    if (st.json.input === n) return;
+    if (st.json.input === n) { log.info(`[antsel] ANT${n} for ${why}: already there (${h})`); return; }
     try {
       const r = await request(`${h}/select`, { input: n });
       if (r.status === 200) log.info(`[antsel] ANT${n} for ${why} (${h})`);

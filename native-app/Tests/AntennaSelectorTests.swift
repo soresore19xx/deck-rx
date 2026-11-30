@@ -175,6 +175,16 @@ func runAntennaSelectorTests() {
     A.shared.select(preset: "MW", freq: 954_000, antenna: 2)
     A.shared.waitIdle()
     check("antsel: medium wave never asks", home.log.count == 5, "\(home.log)")
+    // An edit to the station on air (its antenna, the default) applies at
+    // once; off a preset nothing happens.
+    let onAir: [Receiver.Preset] = [.init(name: "FM X", freq: 81_300_000, mode: 1, antenna: 3)]
+    A.shared.reapply(freqHz: 81_300_000, mode: 1, presets: onAir)
+    A.shared.waitIdle()
+    check("antsel: reapply on a preset switches to its antenna",
+          home.log.count == 7 && home.log.last == "POST /select {\"input\":3}", "\(home.log)")
+    A.shared.reapply(freqHz: 81_350_000, mode: 1, presets: onAir)
+    A.shared.waitIdle()
+    check("antsel: off a preset, reapply does nothing", home.log.count == 7, "\(home.log)")
     c.antselDefault = 0
     c.save()
     unsetenv("DECK_RX_ANTSEL_HOSTS")

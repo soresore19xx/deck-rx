@@ -72,6 +72,57 @@ final class AntennaSelector {
     private var wanted: (n: Int, hosts: [String], why: String)?
     private var busy = false
     private var lastHost: String?
+    private var known: Int?
+    private var knownAt = Date.distantPast
+
+    /// The input the selector was last seen on: nil when no listed host has it
+    /// or nobody has asked yet. Refreshed by `refresh()` and by every request.
+    var current: Int? { lock.lock(); defer { lock.unlock() }; return known }
+
+    /// Ask the hosts for the selector's input, in the background, at most
+    /// every `minInterval` seconds. The front buttons and the other apps move
+    /// it too, so a display of it has to ask again from time to time.
+    func refresh(minInterval: TimeInterval = 3, then: (() -> Void)? = nil) {
+        lock.lock()
+        let due = Date().timeIntervalSince(knownAt) >= minInterval
+        if due { knownAt = Date() }
+        lock.unlock()
+        guard due else { return }
+        let (hosts, _) = Self.configured()
+        guard !hosts.isEmpty else { return }
+        queue.async {
+            let order = self.order(hosts)
+            for h in order {
+                let st = self.request("\(h)/state")
+                guard st.code == 200, st.json?["connected"] as? Bool == true else { continue }
+                self.lock.lock(); self.lastHost = h; self.known = st.json?["input"] as? Int; self.lock.unlock()
+                if let then { DispatchQueue.main.async(execute: then) }
+                return
+            }
+            self.lock.lock(); self.known = nil; self.lock.unlock()
+            if let then { DispatchQueue.main.async(execute: then) }
+        }
+    }
+
+    /// Switch to input `n` now, whatever is tuned: the Options row that picks
+    /// the antenna by hand. Same queue as the preset switches, so the later of
+    /// the two wins.
+    func selectNow(_ n: Int) {
+        let (hosts, _) = Self.configured()
+        guard !hosts.isEmpty, let n = Self.valid(n) else { return }
+        lock.lock()
+        wanted = (n, hosts, "the Antenna row")
+        known = n
+        let start = !busy
+        busy = true
+        lock.unlock()
+        if start { queue.async { self.drain() } }
+    }
+
+    private func order(_ hosts: [String]) -> [String] {
+        lock.lock(); let last = lastHost; lock.unlock()
+        return last.flatMap { l in hosts.contains(l) ? [l] + hosts.filter { $0 != l } : nil } ?? hosts
+    }
 
     /// Switch the box for a preset just chosen. Returns at once; `name` is for
     /// the log. Nothing happens without a configured host.
@@ -84,6 +135,18 @@ final class AntennaSelector {
         busy = true
         lock.unlock()
         if start { queue.asyncAfter(deadline: .now() + Self.settle) { self.drain() } }
+    }
+
+    /// After an edit that changes what the tuned station selects (its antenna,
+    /// the default, the hosts): switch now if the receiver sits on a preset, as
+    /// choosing it again would. Off a preset nothing happens — tuning by hand
+    /// never switches.
+    func reapply(freqHz: Double, mode: Int, presets: [Receiver.Preset]? = nil) {
+        let list = presets ?? Receiver.presets()
+        let f = freqHz.rounded()
+        guard let p = list.first(where: { $0.freq.rounded() == f && $0.mode == mode })
+                ?? list.first(where: { $0.freq.rounded() == f }) else { return }
+        p.selectAntenna()
     }
 
     /// Blocks until every queued request has been sent. For tests.
@@ -109,26 +172,29 @@ final class AntennaSelector {
     }
 
     private func selectOnce(_ n: Int, hosts: [String], why: String) {
-        lock.lock(); let last = lastHost; lock.unlock()
-        let order = last.flatMap { l in hosts.contains(l) ? [l] + hosts.filter { $0 != l } : nil } ?? hosts
         var missed: [String] = []
-        for h in order {
+        for h in order(hosts) {
             let st = request("\(h)/state")
             guard st.code == 200, st.json?["connected"] as? Bool == true else {
                 missed.append("\(h): \(st.error ?? "no box")")
                 continue
             }
-            lock.lock(); lastHost = h; lock.unlock()
+            lock.lock(); lastHost = h; known = st.json?["input"] as? Int; lock.unlock()
             // Already there: the front buttons and the other apps move it too.
-            if st.json?["input"] as? Int == n { return }
+            if st.json?["input"] as? Int == n {
+                NSLog("[antsel] ANT\(n) for \(why): already there (\(h))")
+                return
+            }
             let r = request("\(h)/select", body: ["input": n])
             if r.code == 200 {
+                lock.lock(); known = n; lock.unlock()
                 NSLog("[antsel] ANT\(n) for \(why) (\(h))")
             } else {
                 NSLog("[antsel] ANT\(n) for \(why): \(h) answered \(r.error ?? "HTTP \(r.code)") \(r.json?["error"] as? String ?? "")")
             }
             return
         }
+        lock.lock(); known = nil; lock.unlock()
         NSLog("[antsel] ANT\(n) for \(why): no selector connected (\(missed.joined(separator: "; ")))")
     }
 

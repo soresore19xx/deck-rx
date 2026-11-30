@@ -1128,6 +1128,11 @@ final class MainView: NSView {
                                         bandwidth: mode == p.mode ? (kept ?? self.bandwidthForPreset(mode: mode))
                                                                   : self.bandwidthForPreset(mode: mode),
                                         antenna: antenna)
+                // The station being listened to: its new antenna applies now,
+                // not at the next time it is chosen.
+                if (khz * 1000).rounded() == self.currentFreqHz.rounded() {
+                    AntennaSelector.shared.reapply(freqHz: self.currentFreqHz, mode: self.currentMode)
+                }
             case .alertSecondButtonReturn:
                 try? PresetStore.remove(name: p.name)
             default:

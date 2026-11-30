@@ -436,8 +436,17 @@ final class AppServer {
             // it appear.
             "syncHubs": c.syncHubs,
             "antselHosts": c.antselHosts,
-            "antselDefault": c.antselDefault,
-        ]
+            "antselDefault": c.antselDefault == 0 ? "off" : String(c.antselDefault),
+        ].merging(antennaRow(c)) { a, _ in a }
+    }
+
+    /// The RF group's Antenna row: the selector's input now, picked by hand.
+    /// Only with a selector configured; asks the selector again every few
+    /// seconds, since its own buttons and the other apps move it too.
+    private func antennaRow(_ c: RadioConfig) -> [String: Any] {
+        guard !c.antselHosts.trimmingCharacters(in: .whitespaces).isEmpty else { return [:] }
+        AntennaSelector.shared.refresh()
+        return ["antenna": AntennaSelector.shared.current.map { "ANT \($0)" } ?? "—"]
     }
 
     /// Apply-and-report, for the in-process path. Mirrors the endpoint's two
@@ -557,7 +566,7 @@ final class AppServer {
         // from inside the case fired before c.save() had run, so the rebuild
         // read the previous value back off disk — which worked for two of the
         // three transitions and not the third.
-        var scaleChanged = false, syncChanged = false
+        var scaleChanged = false, syncChanged = false, antselChanged = false
         switch name {
         case "tuneMode":      c.tuneMode = raw
         case "jpRegion":      c.jpRegion = raw
@@ -589,14 +598,27 @@ final class AppServer {
             // Empty is allowed: no antenna selector. Read per preset choice,
             // so there is nothing to restart.
             c.antselHosts = raw.trimmingCharacters(in: .whitespaces)
+            antselChanged = true
         case "antselDefault":
-            guard let n = Int(raw.trimmingCharacters(in: .whitespaces)), (0...4).contains(n) else { return false }
+            // "off" is what the row shows for 0.
+            let v = raw.trimmingCharacters(in: .whitespaces)
+            guard let n = v == "off" ? 0 : Int(v), (0...4).contains(n) else { return false }
             c.antselDefault = n
+            antselChanged = true
+        case "antenna":
+            // Picked by hand in the Antenna row: switch now, nothing saved.
+            let v = raw.replacingOccurrences(of: "ANT", with: "").trimmingCharacters(in: .whitespaces)
+            guard let n = Int(v), AntennaSelector.valid(n) != nil else { return false }
+            AntennaSelector.shared.selectNow(n)
+            return true
         default: return false
         }
         c.save()
         radio.config = c
         if syncChanged { SyncClient.shared.start() }
+        // A new default or a new host applies to the station on air now (the
+        // selector reads the saved config, so after the save above).
+        if antselChanged { AntennaSelector.shared.reapply(freqHz: Double(radio.frequency), mode: radio.mode) }
         if scaleChanged { DispatchQueue.main.async { self.onUiScaleChanged?() } }
         // No dialling from here: the address is only accepted with the link
         // off (addressLocked), and the link comes up when Connect is pressed.

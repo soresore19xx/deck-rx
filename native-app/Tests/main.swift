@@ -1583,7 +1583,11 @@ do {
     check("options: the antenna selector hosts are reported and set",
           j["antselHosts"] as? String == "10.0.0.5, 10.0.0.6" && j["syncHubs"] is String, "\(j)")
     j = srv.receiverDirect(set: "antselDefault", value: "4", action: nil)
-    check("options: the default antenna is set", j["antselDefault"] as? Int == 4)
+    check("options: the default antenna is set", j["antselDefault"] as? String == "4")
+    j = srv.receiverDirect(set: "antselDefault", value: "off", action: nil)
+    check("options: off is no default", j["antselDefault"] as? String == "off" && ar.config.antselDefault == 0)
+    _ = srv.receiverDirect(set: "antselDefault", value: "4", action: nil)
+    check("options: the Antenna row is there with a selector configured", j["antenna"] != nil)
     j = srv.receiverDirect(set: "antselDefault", value: "5", action: nil)
     check("options: an antenna out of 0-4 is refused", (j["ok"] as? Bool) == false && ar.config.antselDefault == 4)
     _ = srv.receiverDirect(set: "antselHosts", value: "", action: nil)

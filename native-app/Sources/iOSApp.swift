@@ -2034,6 +2034,10 @@ final class RadioViewController: UIViewController {
                                     frequency: khz * 1000, mode: mode,
                                     bandwidth: self.radio.config.bandwidth(for: mode),
                                     antenna: antenna)
+            // The station being listened to: its new antenna applies now.
+            if (khz * 1000).rounded() == Double(self.radio.frequency) {
+                AntennaSelector.shared.reapply(freqHz: Double(self.radio.frequency), mode: self.radio.mode)
+            }
             self.reloadPresets()
         })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -2304,7 +2308,7 @@ final class OptionsViewController: UITableViewController {
         case status(get: () -> (text: String, lit: Bool), tap: () -> Void)
     }
     private struct Row { let title: String; let kind: Kind }
-    private struct Section { let name: String; let rows: [Row] }
+    private struct Section { let name: String; var rows: [Row] }
     private var sections: [Section] = []
 
     init(radio: LocalRadio, onChange: @escaping () -> Void) {
@@ -2466,13 +2470,32 @@ final class OptionsViewController: UITableViewController {
                 // The antenna selector (docs/antenna-selector.md): where it is,
                 // and the input a preset without one of its own switches to
                 // (0: none).
-                Row(title: "Antenna sel", kind: .status(
+                // Not a switch itself — that is the RF section's Antenna row.
+                Row(title: "Antsel host", kind: .status(
                     get: { r.config.antselHosts.isEmpty ? ("off", false) : (r.config.antselHosts, true) },
                     tap: { [weak self] in self?.askAntselHosts() })),
-                Row(title: "Default ANT", kind: .list(values: [0, 1, 2, 3, 4], unit: "",
-                    get: { Double(r.config.antselDefault) }, set: { r.config.antselDefault = Int($0) })),
+                Row(title: "Default ANT", kind: .text(options: ["off", "1", "2", "3", "4"],
+                    get: { r.config.antselDefault == 0 ? "off" : String(r.config.antselDefault) }, set: {
+                        r.config.antselDefault = Int($0) ?? 0
+                        // After apply's save: the selector reads the saved config.
+                        DispatchQueue.main.async {
+                            AntennaSelector.shared.reapply(freqHz: Double(r.frequency), mode: r.mode)
+                        }
+                    })),
             ]),
         ]
+        // The antenna selector's input, picked by hand: switches at once. Only
+        // with a selector configured; asked again on every rebuild, since its
+        // own buttons and the other apps move it too.
+        if !r.config.antselHosts.isEmpty, let i = sections.firstIndex(where: { $0.name == "RF" }) {
+            let at = (sections[i].rows.firstIndex { $0.title == "Station gain" } ?? sections[i].rows.count - 1) + 1
+            sections[i].rows.insert(Row(title: "Antenna", kind: .text(options: ["ANT 1", "ANT 2", "ANT 3", "ANT 4"],
+                get: { AntennaSelector.shared.current.map { "ANT \($0)" } ?? "—" },
+                set: { v in
+                    if let n = Int(v.replacingOccurrences(of: "ANT ", with: "")) { AntennaSelector.shared.selectNow(n) }
+                })), at: at)
+            AntennaSelector.shared.refresh(minInterval: 1) { [weak self] in self?.tableView.reloadData() }
+        }
         tableView.reloadData()
     }
 
@@ -2611,6 +2634,7 @@ final class OptionsViewController: UITableViewController {
             guard let self else { return }
             let v = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
             self.apply { self.radio.config.antselHosts = v }
+            AntennaSelector.shared.reapply(freqHz: Double(self.radio.frequency), mode: self.radio.mode)
         })
         present(a, animated: true)
     }

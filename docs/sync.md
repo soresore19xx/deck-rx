@@ -5,6 +5,9 @@ automatic search chose and the ones saved by hand) the same on every deck-rx
 receiver you run: the Stream Deck plugin, Deck RX Solo on each Mac, and the
 iPad. Solo and the iPad also share the stations kept in mono
 (`station-mono.json`; the plugin has no such setting and leaves them alone).
+A preset's [antenna](antenna-selector.md) travels with it, as a collection of
+its own (`presetAnt`) so that a device on an older version, which does not
+know the field, cannot strip it.
 Display settings, volume and the like stay per device.
 
 Part of [deck-rx](../README.md).

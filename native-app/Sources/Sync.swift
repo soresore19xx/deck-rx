@@ -57,6 +57,12 @@ enum SyncCore {
     static let presets = "preset", gainAuto = "gainAuto", gainSaved = "gainSaved"
     /// Stations kept in mono (StationMono). Solo and the iPad only.
     static let mono = "mono"
+    /// A preset's antenna selector input: `list::name` → 1...4. Kept in the
+    /// preset file next to the station but synced as a collection of its own:
+    /// a version that predates it ignores a collection it does not keep, where
+    /// an extra field in the preset record would be dropped on its next write
+    /// and sent back stripped. (`PRESET_ANT` in syncCore.ts.)
+    static let presetAnt = "presetAnt"
 
     /// This side's changes since the hub last confirmed (`diffLocal`). Only
     /// the collections in `local`: one this side does not keep is not a
@@ -99,17 +105,39 @@ enum SyncCore {
         return out
     }
 
-    /// Apply preset records onto `lists`.
+    /// `list::name` → antenna, for the entries that have one.
+    static func antennas(of lists: [String: [String: PresetStore.Entry]]) -> [String: Value] {
+        var out: [String: Value] = [:]
+        for (list, entries) in lists {
+            for (name, e) in entries {
+                if let a = AntennaSelector.valid(e.antenna) { out["\(list)::\(name)"] = .num(Double(a)) }
+            }
+        }
+        return out
+    }
+
+    /// Apply preset and antenna records onto `lists`. A preset record leaves
+    /// the entry's antenna alone (it travels on its own); an antenna record
+    /// for a preset this side does not hold is dropped.
     static func applyPresets(_ remote: [Record], to lists: inout [String: [String: PresetStore.Entry]]) {
+        func split(_ k: String) -> (String, String)? {
+            guard let sep = k.range(of: "::") else { return nil }
+            return (String(k[..<sep.lowerBound]), String(k[sep.upperBound...]))
+        }
         for r in remote where r.c == presets {
-            guard let sep = r.k.range(of: "::") else { continue }
-            let list = String(r.k[..<sep.lowerBound]), name = String(r.k[sep.upperBound...])
+            guard let (list, name) = split(r.k) else { continue }
             if case .obj(let o)? = r.v, let f = o["frequency"] {
                 lists[list, default: [:]][name] = PresetStore.Entry(
-                    frequency: f, bandwidth: o["bandwidth"] ?? 0, mode: Int(o["mode"] ?? 1))
+                    frequency: f, bandwidth: o["bandwidth"] ?? 0, mode: Int(o["mode"] ?? 1),
+                    antenna: lists[list]?[name]?.antenna)
             } else {
                 lists[list]?[name] = nil
             }
+        }
+        for r in remote where r.c == presetAnt {
+            guard let (list, name) = split(r.k), lists[list]?[name] != nil else { continue }
+            if case .num(let n)? = r.v { lists[list]?[name]?.antenna = AntennaSelector.valid(Int(n)) }
+            else { lists[list]?[name]?.antenna = nil }
         }
     }
 }
@@ -152,7 +180,9 @@ final class SyncClient {
     private var lastHub: String?
     private(set) var lastResult = "not yet"
 
-    private struct State: Codable { var seq: Int; var base: SyncCore.Base }
+    /// `antennas`: set once this side has synced `SyncCore.presetAnt`; until
+    /// then its antennas go up at t 0 (see syncOnce).
+    private struct State: Codable { var seq: Int; var base: SyncCore.Base; var antennas: Bool? }
 
     private var statePath: String {
         if let p = ProcessInfo.processInfo.environment["DECK_RX_SYNC_STATE"], !p.isEmpty { return p }
@@ -189,7 +219,7 @@ final class SyncClient {
     private func loadState() -> State {
         if let d = FileManager.default.contents(atPath: statePath),
            let s = try? JSONDecoder().decode(State.self, from: d) { return s }
-        return State(seq: 0, base: [:])
+        return State(seq: 0, base: [:], antennas: nil)
     }
 
     private static func mtimeMs(_ path: String) -> Double {
@@ -225,14 +255,23 @@ final class SyncClient {
         var state = loadState()
         let gm = GainMemory.shared
         let maps = gm.maps()
+        let presetLists = PresetStore.load()
         var local: SyncCore.Snapshot = [
-            SyncCore.presets: SyncCore.snapshot(of: PresetStore.load()),
+            SyncCore.presets: SyncCore.snapshot(of: presetLists),
+            SyncCore.presetAnt: SyncCore.antennas(of: presetLists),
             SyncCore.gainAuto: maps.gains.mapValues { .num(Double($0)) },
             SyncCore.gainSaved: maps.saved.mapValues { .num(Double($0)) },
             SyncCore.mono: StationMono.shared.map().mapValues { .num(Double($0)) },
         ]
         let first = state.seq == 0 && state.base.isEmpty
-        let t = [SyncCore.presets: Self.mtimeMs(PresetStore.storePath),
+        let presetsT = Self.mtimeMs(PresetStore.storePath)
+        // The first round that keeps antennas sends them at t 0, like a first
+        // sync: a version without them may have pulled the collection into
+        // `base` with nothing behind it in the file, and at the file's time
+        // those would go up as deletions and win. At t 0 they are turned down
+        // and the hub answers with what stands, which then lands in the file.
+        let t = [SyncCore.presets: presetsT,
+                 SyncCore.presetAnt: state.antennas == true ? presetsT : 0,
                  SyncCore.gainAuto: gm.mtimeMs, SyncCore.gainSaved: gm.mtimeMs,
                  SyncCore.mono: StationMono.shared.mtimeMs]
         let recs = SyncCore.diff(local: local, base: state.base, t: t, first: first)
@@ -254,7 +293,7 @@ final class SyncClient {
             return
         }
         let changed = SyncCore.apply(local: &local, base: &state.base, remote: answer.records)
-        if changed.contains(SyncCore.presets) {
+        if changed.contains(SyncCore.presets) || changed.contains(SyncCore.presetAnt) {
             // Re-read just before writing: only the keys the hub sent change.
             var lists = PresetStore.load()
             SyncCore.applyPresets(answer.records, to: &lists)
@@ -281,6 +320,7 @@ final class SyncClient {
             StationMono.shared.apply(m)
         }
         state.seq = answer.seq
+        state.antennas = true
         if let d = try? JSONEncoder().encode(state) {
             try? d.write(to: URL(fileURLWithPath: statePath), options: .atomic)
         }

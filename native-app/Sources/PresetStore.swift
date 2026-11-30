@@ -17,6 +17,9 @@ enum PresetStore {
         var frequency: Double
         var bandwidth: Double
         var mode: Int
+        /// The antenna selector input (1...4) this station is received on;
+        /// nil means the configured default (AntennaSelector).
+        var antenna: Int? = nil
     }
 
     struct ImportResult {
@@ -56,7 +59,8 @@ enum PresetStore {
                       let f = num(d["frequency"]) else { continue }
                 entries[name] = Entry(frequency: f,
                                       bandwidth: num(d["bandwidth"]) ?? 0,
-                                      mode: d["mode"] as? Int ?? 1)
+                                      mode: d["mode"] as? Int ?? 1,
+                                      antenna: AntennaSelector.valid(d["antenna"] as? Int))
             }
             out[listName] = entries
         }
@@ -109,21 +113,24 @@ enum PresetStore {
     }
 
     /// Rename and/or re-point a bookmark. The name is the key, so a rename is a
-    /// remove and an insert; doing both here keeps it one write.
+    /// remove and an insert; doing both here keeps it one write. `antenna` is
+    /// what the entry is to hold, nil for the default; below
+    /// `AntennaSelector.minHz` none is kept (the selector is not in that path).
     static func update(oldName: String, name: String, frequency: Double, mode: Int,
-                       bandwidth: Double, path: String? = nil) throws {
+                       bandwidth: Double, antenna: Int?, path: String? = nil) throws {
         var lists = load(path: path)
+        let ant = frequency >= AntennaSelector.minHz ? AntennaSelector.valid(antenna) : nil
         var done = false
         for (key, var list) in lists where list[oldName] != nil {
             list.removeValue(forKey: oldName)
-            list[name] = Entry(frequency: frequency, bandwidth: bandwidth, mode: mode)
+            list[name] = Entry(frequency: frequency, bandwidth: bandwidth, mode: mode, antenna: ant)
             lists[key] = list
             done = true
         }
         if !done {
             let key = defaultListName(lists)
             var list = lists[key] ?? [:]
-            list[name] = Entry(frequency: frequency, bandwidth: bandwidth, mode: mode)
+            list[name] = Entry(frequency: frequency, bandwidth: bandwidth, mode: mode, antenna: ant)
             lists[key] = list
         }
         try save(lists, path: path)
@@ -135,7 +142,9 @@ enum PresetStore {
         for (listName, entries) in lists {
             var bms: [String: Any] = [:]
             for (name, e) in entries {
-                bms[name] = ["frequency": e.frequency, "bandwidth": e.bandwidth, "mode": e.mode]
+                var b: [String: Any] = ["frequency": e.frequency, "bandwidth": e.bandwidth, "mode": e.mode]
+                if let a = AntennaSelector.valid(e.antenna) { b["antenna"] = a }
+                bms[name] = b
             }
             out[listName] = ["bookmarks": bms]
         }

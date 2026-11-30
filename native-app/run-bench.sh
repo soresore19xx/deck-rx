@@ -16,7 +16,7 @@ SRC="Sources/LocalRadio.swift Sources/AppServer.swift Sources/SpyClient.swift \
      Sources/IQSource.swift Sources/RtlTcpClient.swift Sources/DeviceSettings.swift \
      Sources/FFT.swift Sources/AMDemod.swift Sources/BrickWall.swift Sources/Demods.swift Sources/AutoNotch.swift Sources/AudioNr.swift \
      Sources/AudioSink.swift Sources/AudioLeveling.swift Sources/IqNr.swift \
-     Sources/StationLabel.swift Sources/RadioConfig.swift Sources/PresetStore.swift \
+     Sources/StationLabel.swift Sources/RadioConfig.swift Sources/PresetStore.swift Sources/AntennaSelector.swift \
      Sources/Receiver.swift Sources/SpectrumFeed.swift Sources/Platform.swift \
      Sources/FreqView.swift Sources/SpectrumView.swift Sources/WefaxDecode.swift"
 if ! ( cd "$HERE" && swiftc -O $SRC Bench/main.swift -o "$OUT" \

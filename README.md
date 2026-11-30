@@ -120,6 +120,7 @@ The four products, each in full:
 And the rest:
 
 - [Sync](docs/sync.md) — presets and per-station gains kept in step across the plugin, Solo and the iPad through an optional sync hub on any always-on Mac, each device's own files as its cache
+- [Antenna selector](docs/antenna-selector.md) — a preset names the antenna its station is received on, and choosing it switches an external antenna switch over HTTP
 - [Repository layout](docs/repository-layout.md)
 - [Build & install](docs/build-install.md)
 - [Server-side setup (SpyServer on Linux ARM/aarch64)](docs/server-setup.md) — including the Linux VM on a Mac: VirtualBuddy, USB passthrough of the receivers, bridged networking

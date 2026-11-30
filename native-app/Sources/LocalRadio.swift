@@ -1893,6 +1893,7 @@ final class LocalRadio {
         // A preset is a jump, so the window goes with it — the same rule the
         // preset list follows, kept here so the knob and the list agree.
         setFrequency(UInt32(max(0, p.freq)), recenter: true)
+        p.selectAntenna()
         return UInt32(max(0, p.freq))
     }
 

@@ -22,6 +22,7 @@
 <body>
   <div class="row"><label>Mode</label><select id="modeSelect"><option value="preset">Preset scroll</option><option value="vfo">VFO step</option></select></div>
   <div class="row" id="presetRow"><label>Station</label><select id="slotSelect"><option value="">-- Loading... --</option></select></div>
+  <div class="row" id="antennaRow" style="display:none"><label>Antenna</label><select id="antennaSelect"></select></div>
   <div class="row" id="vfoRow" style="display:none"><label>Step</label>
     <select id="stepSelect">
       <option value="1">1 Hz</option><option value="10">10 Hz</option>
@@ -109,6 +110,9 @@
 <script>
   var websocket, uuid, actionInfo;
   var MODES = ['NFM','WFM','AM','DSB','USB','CW','LSB','RAW'];
+  // The preset list as last sent, for the Antenna row; the slot the settings
+  // last named, so a list rebuilt after an edit keeps the station selected.
+  var presetList = [], antselOn = false, antselDefault = 0, lastSlot = 0;
   function fmtFreq(hz) {
     if (hz >= 30000000) return (hz/1000000).toFixed(3)+' MHz';
     if (hz >= 1000000)  return (hz/1000).toFixed(1)+' kHz';
@@ -137,11 +141,18 @@
         document.getElementById('stepSelect').value = String(s.stepHz || 9000);
         document.getElementById('borderSelect').value = s.borderSide || 'none';
         updateModeVisibility(s.mode || 'preset');
-        if (s.slotIndex !== undefined) document.getElementById('slotSelect').value = String(s.slotIndex);
+        if (s.slotIndex !== undefined) {
+          lastSlot = s.slotIndex;
+          document.getElementById('slotSelect').value = String(s.slotIndex);
+        }
+        updateAntennaRow();
       }
       if (msg.event === 'sendToPropertyInspector' && msg.payload.action === 'presets') {
-        var s2 = JSON.parse(websocket._lastSettings || '{}');
-        buildList(msg.payload.presets, s2.slotIndex || 0);
+        presetList = msg.payload.presets || [];
+        antselOn = !!msg.payload.antsel;
+        antselDefault = msg.payload.antselDefault || 0;
+        buildList(presetList, lastSlot);
+        updateAntennaRow();
       }
       if (msg.event === 'sendToPropertyInspector' && msg.payload.action === 'audioDevices') {
         buildDeviceList(msg.payload.devices, msg.payload.current, msg.payload.savedName);
@@ -237,6 +248,30 @@
   function updateModeVisibility(mode) {
     document.getElementById('presetRow').style.display = mode === 'preset' ? 'flex' : 'none';
     document.getElementById('vfoRow').style.display    = mode === 'vfo'    ? 'flex' : 'none';
+    updateAntennaRow();
+  }
+  // The antenna selector input the selected station switches to
+  // (docs/antenna-selector.md). Only with a selector configured, and only at
+  // 30 MHz and up: below that the selector is not in the signal path.
+  function updateAntennaRow() {
+    var row = document.getElementById('antennaRow');
+    var p = presetList[parseInt(document.getElementById('slotSelect').value || '0', 10)];
+    var show = antselOn && document.getElementById('modeSelect').value === 'preset' && p && p.freq >= 30000000;
+    row.style.display = show ? 'flex' : 'none';
+    if (!show) return;
+    var sel = document.getElementById('antennaSelect');
+    sel.innerHTML = '';
+    var d = document.createElement('option');
+    d.value = '';
+    d.text = antselDefault ? 'Default (ANT ' + antselDefault + ')' : 'Default (no switch)';
+    sel.appendChild(d);
+    for (var n = 1; n <= 4; n++) {
+      var o = document.createElement('option');
+      o.value = String(n);
+      o.text = 'ANT ' + n;
+      sel.appendChild(o);
+    }
+    sel.value = p.antenna ? String(p.antenna) : '';
   }
   function updateOutputVisibility(mode) {
     document.getElementById('deviceRow').style.display         = mode === 'local'   ? 'flex' : 'none';
@@ -307,7 +342,17 @@
     audioTimer = setTimeout(function() { audioTimer = null; saveAudioConfig(); }, 800);
   }
   document.getElementById('modeSelect').addEventListener('change', function() { updateModeVisibility(this.value); saveSettings(); });
-  document.getElementById('slotSelect').addEventListener('change', saveSettings);
+  document.getElementById('slotSelect').addEventListener('change', function() {
+    lastSlot = parseInt(document.getElementById('slotSelect').value || '0', 10);
+    saveSettings();
+    updateAntennaRow();
+  });
+  document.getElementById('antennaSelect').addEventListener('change', function() {
+    var p = presetList[parseInt(document.getElementById('slotSelect').value || '0', 10)];
+    if (!p) return;
+    var v = document.getElementById('antennaSelect').value;
+    sendToPlugin({ action: 'setPresetAntenna', name: p.name, antenna: v ? parseInt(v, 10) : null });
+  });
   document.getElementById('stepSelect').addEventListener('change', saveSettings);
   document.getElementById('borderSelect').addEventListener('change', saveSettings);
   document.getElementById('audioEnabled').addEventListener('change', saveAudioConfig);

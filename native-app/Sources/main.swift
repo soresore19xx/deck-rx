@@ -1036,6 +1036,7 @@ final class MainView: NSView {
         presetList.onPick = { p in
             Receiver.mode(p.mode)
             Receiver.tune(hz: Int(p.freq), recenter: true)
+            p.selectAntenna()
         }
         // Add what is tuned, named from the station line when the database
         // knows the frequency — the same rule the iPad uses, so a station
@@ -1085,15 +1086,27 @@ final class MainView: NSView {
         let khzField = NSTextField(string: String(format: "%.1f", p.freq / 1000))
         let modeField = NSTextField(string: p.mode < MODE_NAMES.count ? MODE_NAMES[p.mode] : "WFM")
         modeField.placeholderString = MODE_NAMES.joined(separator: " / ")
-        let grid = NSGridView(views: [
+        // The antenna selector input this station switches to
+        // (docs/antenna-selector.md): only with a selector configured, and only
+        // at 30 MHz and up, where the selector is in the signal path. Item n
+        // is ANT n; item 0 is the default.
+        let (antHosts, antDefault) = AntennaSelector.configured()
+        let showAntenna = !antHosts.isEmpty && p.freq >= AntennaSelector.minHz
+        let antPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        antPopup.addItems(withTitles: [antDefault > 0 ? "Default (ANT \(antDefault))" : "Default (no switch)",
+                                       "ANT 1", "ANT 2", "ANT 3", "ANT 4"])
+        antPopup.selectItem(at: AntennaSelector.valid(p.antenna) ?? 0)
+        var rows: [[NSView]] = [
             [label("Name", mono(12), P.dim), nameField],
             [label("kHz", mono(12), P.dim), khzField],
             [label("Mode", mono(12), P.dim), modeField],
-        ])
+        ]
+        if showAntenna { rows.append([label("Antenna", mono(12), P.dim), antPopup]) }
+        let grid = NSGridView(views: rows)
         grid.rowSpacing = 6
         grid.columnSpacing = 8
         grid.column(at: 1).width = 240
-        grid.frame = NSRect(x: 0, y: 0, width: 300, height: 90)
+        grid.frame = NSRect(x: 0, y: 0, width: 300, height: showAntenna ? 122 : 90)
         alert.accessoryView = grid
         alert.window.initialFirstResponder = nameField
         // The store keeps a bandwidth per entry; a rename must not reset it to
@@ -1108,10 +1121,13 @@ final class MainView: NSView {
                 let name = nameField.stringValue.trimmingCharacters(in: .whitespaces)
                 let khz = Double(khzField.stringValue) ?? (p.freq / 1000)
                 let mode = MODE_NAMES.firstIndex(of: modeField.stringValue.uppercased()) ?? p.mode
+                // Row not shown: the entry keeps what it had.
+                let antenna = showAntenna ? AntennaSelector.valid(antPopup.indexOfSelectedItem) : p.antenna
                 try? PresetStore.update(oldName: p.name, name: name.isEmpty ? p.name : name,
                                         frequency: khz * 1000, mode: mode,
                                         bandwidth: mode == p.mode ? (kept ?? self.bandwidthForPreset(mode: mode))
-                                                                  : self.bandwidthForPreset(mode: mode))
+                                                                  : self.bandwidthForPreset(mode: mode),
+                                        antenna: antenna)
             case .alertSecondButtonReturn:
                 try? PresetStore.remove(name: p.name)
             default:

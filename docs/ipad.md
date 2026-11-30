@@ -123,6 +123,14 @@ the app works exactly as it does alone; an edit made meanwhile goes up the next
 time the hub answers. What the hub is, how to run one and what it carries:
 [Sync](sync.md).
 
+## Antenna per preset
+
+Optional. With a remote-controlled antenna switch, a preset can name the
+antenna its station is received on, and choosing the preset switches to it:
+give the switch's address in Options → RECEIVER → **Antenna sel** (and the
+input for presets with none of their own in **Default ANT**), then long-press a
+preset and fill in its **Antenna**. See [Antenna selector](antenna-selector.md).
+
 ## Relaunching it from a Mac
 
 A launch from another machine passes `DECKRX_LAUNCH_MUTED=1` and the app comes

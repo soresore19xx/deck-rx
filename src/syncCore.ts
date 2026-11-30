@@ -115,6 +115,12 @@ export function applyRemote(local: Snapshot, base: Base, remote: SyncRecord[]): 
 export const PRESETS = 'preset';
 export const GAIN_AUTO = 'gainAuto';
 export const GAIN_SAVED = 'gainSaved';
+/** A preset's antenna selector input: `list::name` → 1..4. Kept in the preset
+ *  file next to the station, but synced as a collection of its own: a side
+ *  that predates it ignores a collection it does not keep, where an extra
+ *  field inside the preset record would be dropped on its next write and
+ *  sent back stripped. */
+export const PRESET_ANT = 'presetAnt';
 
 // Loose on purpose: the plugin's PresetFile and a raw JSON parse both fit.
 export interface PresetFileShape { lists: Record<string, { bookmarks?: Record<string, object> }> }
@@ -132,8 +138,22 @@ export function presetsToSnapshot(file: PresetFileShape | null | undefined): Rec
   return out;
 }
 
-/** Write the snapshot back into `file`, keeping whatever else the lists hold. */
-export function snapshotToPresets(snap: Record<string, SyncValue>, file: PresetFileShape | null | undefined): PresetFileShape {
+/** The antennas in a preset file: `list::name` → 1..4, entries with one only. */
+export function presetAntennasToSnapshot(file: PresetFileShape | null | undefined): Record<string, SyncValue> {
+  const out: Record<string, SyncValue> = {};
+  for (const [list, l] of Object.entries(file?.lists ?? {})) {
+    for (const [name, b] of Object.entries(l?.bookmarks ?? {})) {
+      const a = (b as Record<string, unknown>).antenna;
+      if (typeof a === 'number' && Number.isInteger(a) && a >= 1 && a <= 4) out[`${list}::${name}`] = a;
+    }
+  }
+  return out;
+}
+
+/** Write the snapshot back into `file`, keeping whatever else the lists hold.
+ *  `ant` gives each preset its antenna; without it the file's own are kept. */
+export function snapshotToPresets(snap: Record<string, SyncValue>, file: PresetFileShape | null | undefined,
+                                  ant: Record<string, SyncValue> = presetAntennasToSnapshot(file)): PresetFileShape {
   const lists: PresetFileShape['lists'] = {};
   for (const [list, l] of Object.entries(file?.lists ?? {})) lists[list] = { ...l, bookmarks: {} };
   for (const [key, v] of Object.entries(snap)) {
@@ -141,7 +161,8 @@ export function snapshotToPresets(snap: Record<string, SyncValue>, file: PresetF
     if (i < 0 || typeof v !== 'object') continue;
     const list = key.slice(0, i), name = key.slice(i + 2);
     (lists[list] ??= { bookmarks: {} }).bookmarks ??= {};
-    lists[list].bookmarks![name] = { ...v };
+    const a = ant[key];
+    lists[list].bookmarks![name] = typeof a === 'number' ? { ...v, antenna: a } : { ...v };
   }
   return { ...(file ?? {}), lists };
 }

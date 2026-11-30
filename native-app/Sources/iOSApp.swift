@@ -1453,6 +1453,7 @@ final class RadioViewController: UIViewController {
         radio.setFrequency(UInt32(target?.freq ?? b.lo), recenter: true)
         radio.config.frequencyHz = Double(radio.frequency)
         radio.config.save()
+        target?.selectAntenna()
         refresh()
     }
 
@@ -2006,15 +2007,33 @@ final class RadioViewController: UIViewController {
             $0.text = p.mode < MODE_NAMES.count ? MODE_NAMES[p.mode] : "WFM"
             $0.placeholder = MODE_NAMES.joined(separator: " / ")
         }
+        // The antenna selector input this station switches to
+        // (docs/antenna-selector.md), typed like the mode: 1-4, empty for the
+        // default. Only with a selector configured, and only at 30 MHz and up,
+        // where the selector is in the signal path.
+        let (antHosts, antDefault) = AntennaSelector.configured()
+        let showAntenna = !antHosts.isEmpty && p.freq >= AntennaSelector.minHz
+        if showAntenna {
+            a.addTextField {
+                $0.text = AntennaSelector.valid(p.antenna).map { String($0) } ?? ""
+                $0.placeholder = antDefault > 0 ? "Antenna 1-4 (empty: ANT \(antDefault))" : "Antenna 1-4 (empty: no switch)"
+                $0.keyboardType = .numberPad
+            }
+        }
         a.addAction(UIAlertAction(title: "Save", style: .default) { [weak self] _ in
             guard let self else { return }
             let name = a.textFields?[0].text?.trimmingCharacters(in: .whitespaces) ?? p.name
             let khz = Double(a.textFields?[1].text ?? "") ?? (p.freq / 1000)
             let modeText = (a.textFields?[2].text ?? "").uppercased()
             let mode = MODE_NAMES.firstIndex(of: modeText) ?? p.mode
+            // Field not shown: the entry keeps what it had.
+            let antenna = showAntenna
+                ? AntennaSelector.valid(Int(a.textFields?[3].text?.trimmingCharacters(in: .whitespaces) ?? ""))
+                : p.antenna
             try? PresetStore.update(oldName: p.name, name: name.isEmpty ? p.name : name,
                                     frequency: khz * 1000, mode: mode,
-                                    bandwidth: self.radio.config.bandwidth(for: mode))
+                                    bandwidth: self.radio.config.bandwidth(for: mode),
+                                    antenna: antenna)
             self.reloadPresets()
         })
         a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -2175,6 +2194,7 @@ extension RadioViewController: UITableViewDataSource, UITableViewDelegate {
         radio.setFrequency(UInt32(p.freq), recenter: true)
         radio.config.frequencyHz = p.freq
         radio.config.save()
+        p.selectAntenna()
         refresh()
     }
 
@@ -2443,6 +2463,14 @@ final class OptionsViewController: UITableViewController {
                 Row(title: "Sync hub", kind: .status(
                     get: { r.config.syncHubs.isEmpty ? ("off", false) : (r.config.syncHubs, true) },
                     tap: { [weak self] in self?.askSyncHub() })),
+                // The antenna selector (docs/antenna-selector.md): where it is,
+                // and the input a preset without one of its own switches to
+                // (0: none).
+                Row(title: "Antenna sel", kind: .status(
+                    get: { r.config.antselHosts.isEmpty ? ("off", false) : (r.config.antselHosts, true) },
+                    tap: { [weak self] in self?.askAntselHosts() })),
+                Row(title: "Default ANT", kind: .list(values: [0, 1, 2, 3, 4], unit: "",
+                    get: { Double(r.config.antselDefault) }, set: { r.config.antselDefault = Int($0) })),
             ]),
         ]
         tableView.reloadData()
@@ -2561,6 +2589,28 @@ final class OptionsViewController: UITableViewController {
             let v = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
             self.apply { self.radio.config.syncHubs = v }
             SyncClient.shared.start()
+        })
+        present(a, animated: true)
+    }
+
+    /// "host" or "host:port", comma-separated: every one is asked and the one
+    /// with the box plugged in is used. Empty: no selector.
+    private func askAntselHosts() {
+        let a = UIAlertController(title: "Antenna selector",
+                                  message: "Address of the antenna selector server (port 8790 if none is given), comma-separated for more than one. Empty: none.",
+                                  preferredStyle: .alert)
+        a.addTextField { [radio] f in
+            f.text = radio.config.antselHosts
+            f.placeholder = "host or host:port"
+            f.keyboardType = .URL
+            f.autocapitalizationType = .none
+            f.autocorrectionType = .no
+        }
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak a] _ in
+            guard let self else { return }
+            let v = (a?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespaces)
+            self.apply { self.radio.config.antselHosts = v }
         })
         present(a, animated: true)
     }

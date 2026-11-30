@@ -30,5 +30,7 @@
   },
   "volume": 1.0,
   "muted": false,
-  "syncHubs": ""
+  "syncHubs": "",
+  "antselHosts": "",
+  "antselDefault": 0
 }

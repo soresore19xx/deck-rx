@@ -262,7 +262,13 @@ enum Receiver {
 
     // MARK: presets
 
-    struct Preset { let name: String; let freq: Double; let mode: Int }
+    /// `antenna`: the antenna selector input the station is received on, nil
+    /// for the configured default (AntennaSelector).
+    struct Preset {
+        let name: String; let freq: Double; let mode: Int; var antenna: Int? = nil
+        /// Switch the antenna selector for this preset, as choosing it does.
+        func selectAntenna() { AntennaSelector.shared.select(preset: name, freq: freq, antenna: antenna) }
+    }
 
     /// Broadcast bands worth a shortcut, with the demod each one implies.
     /// Ranges are the broadcast allocations, not the amateur ones — this is a
@@ -297,6 +303,7 @@ enum Receiver {
         let target = presets().first { $0.freq >= band.lo && $0.freq <= band.hi }
         mode(target?.mode ?? band.mode)
         tune(hz: Int(target?.freq ?? band.lo), recenter: true)
+        target?.selectAntenna()
     }
 
     /// The deck-rx-owned store the plugin maintains (data/presets.json), read
@@ -312,7 +319,8 @@ enum Receiver {
             for (name, bAny) in marks {
                 guard let b = bAny as? [String: Any],
                       let f = b["frequency"] as? Double else { continue }
-                out.append(Preset(name: name, freq: f, mode: b["mode"] as? Int ?? 1))
+                out.append(Preset(name: name, freq: f, mode: b["mode"] as? Int ?? 1,
+                                  antenna: AntennaSelector.valid(b["antenna"] as? Int)))
             }
         }
         return out.sorted { $0.freq < $1.freq }

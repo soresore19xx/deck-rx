@@ -545,6 +545,12 @@ final class OptionsPanel: NSView {
         if rx["syncHubs"] != nil {
             server.append(editRow("Sync hub", "rx.syncHubs", width: S(128)))
         }
+        // The antenna selector (docs/antenna-selector.md), Solo only like the
+        // sync hub. Empty is none; the default input is 0 (none) or 1-4.
+        if rx["antselHosts"] != nil {
+            server.append(editRow("Antenna sel", "rx.antselHosts", width: S(128)))
+            server.append(editRow("Default ANT", "rx.antselDefault", width: S(64)))
+        }
         inBox = false
         views.append(boxedGroup(server))
         // Last, and after the address: these fetch from the network, and a row

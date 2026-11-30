@@ -11,7 +11,8 @@ import { dirname, join } from 'path';
 import { log } from './log.js';
 import {
   Base, Snapshot, SyncRecord, diffLocal, applyRemote,
-  PRESETS, GAIN_AUTO, GAIN_SAVED, presetsToSnapshot, snapshotToPresets,
+  PRESETS, GAIN_AUTO, GAIN_SAVED, PRESET_ANT, presetsToSnapshot, snapshotToPresets,
+  presetAntennasToSnapshot,
 } from './syncCore.js';
 import { getDeckRxPresetsPath, PresetFile } from './presets.js';
 import { gainMaps, replaceGainMaps, gainMemoryMtime } from './gainMemory.js';
@@ -23,7 +24,9 @@ declare const __dirname: string;
 // The plugin's config.json, as spyService.ts finds it.
 const CONFIG_PATH = process.env.DECK_RX_CONFIG_PATH ?? join(__dirname, '..', 'config.json');
 
-interface State { seq: number; base: Base }
+// `antennas`: set once this side has synced the PRESET_ANT collection. Until
+// then its antennas go up at t 0 — see syncOnce.
+interface State { seq: number; base: Base; antennas?: boolean }
 
 function statePath(): string {
   return process.env.DECK_RX_SYNC_STATE ?? join(dirname(getDeckRxPresetsPath()), 'sync-state.json');
@@ -99,13 +102,20 @@ export async function syncOnce(): Promise<'synced' | 'offline' | 'busy'> {
     const g = gainMaps();
     const local: Snapshot = {
       [PRESETS]: presetsToSnapshot(presetFile),
+      [PRESET_ANT]: presetAntennasToSnapshot(presetFile),
       [GAIN_AUTO]: g.gains,
       [GAIN_SAVED]: g.saved,
     };
     const first = state.seq === 0 && Object.keys(state.base).length === 0;
     const gm = gainMemoryMtime();
+    const presetsT = mtime(getDeckRxPresetsPath());
+    // The first round that keeps antennas sends them at t 0, like a first
+    // sync: a version without them may have pulled the collection into
+    // `base` with nothing behind it in the file, and at the file's time
+    // those would go up as deletions and win. At t 0 they are turned down
+    // and the hub answers with what stands, which then lands in the file.
     const records = diffLocal(local, state.base,
-      { [PRESETS]: mtime(getDeckRxPresetsPath()), [GAIN_AUTO]: gm, [GAIN_SAVED]: gm }, first);
+      { [PRESETS]: presetsT, [PRESET_ANT]: state.antennas ? presetsT : 0, [GAIN_AUTO]: gm, [GAIN_SAVED]: gm }, first);
     const order = lastHub ? [lastHub, ...hubs().filter(h => h !== lastHub)] : hubs();
     let answer: { seq: number; records: SyncRecord[] } | null = null;
     for (const hub of order) {
@@ -119,16 +129,18 @@ export async function syncOnce(): Promise<'synced' | 'offline' | 'busy'> {
     }
     if (!answer) return 'offline';
     const changed = applyRemote(local, state.base, answer.records);
-    if (changed.has(PRESETS)) {
+    if (changed.has(PRESETS) || changed.has(PRESET_ANT)) {
       // Re-read just before writing so an edit made during the round trip is
       // kept: only the keys the hub sent are taken from `local`.
       const fresh = readPresets();
       const freshSnap = presetsToSnapshot(fresh);
+      const freshAnt = presetAntennasToSnapshot(fresh);
       for (const r of answer.records) {
-        if (r.c !== PRESETS) continue;
-        if (r.v === null) delete freshSnap[r.k]; else freshSnap[r.k] = r.v;
+        const m = r.c === PRESETS ? freshSnap : r.c === PRESET_ANT ? freshAnt : null;
+        if (!m) continue;
+        if (r.v === null) delete m[r.k]; else m[r.k] = r.v;
       }
-      writeJson(getDeckRxPresetsPath(), snapshotToPresets(freshSnap, fresh ?? presetFile), 2);
+      writeJson(getDeckRxPresetsPath(), snapshotToPresets(freshSnap, fresh ?? presetFile, freshAnt), 2);
       notifyPresetsChanged();
     }
     if (changed.has(GAIN_AUTO) || changed.has(GAIN_SAVED)) {
@@ -141,7 +153,7 @@ export async function syncOnce(): Promise<'synced' | 'offline' | 'busy'> {
       }
       replaceGainMaps(fresh.gains, fresh.saved);
     }
-    writeJson(statePath(), { seq: answer.seq, base: state.base }, 0);
+    writeJson(statePath(), { seq: answer.seq, base: state.base, antennas: true }, 0);
     if (records.length > 0 || changed.size > 0) {
       log.info(`[sync] ${lastHub}: sent ${records.length}, took in ${[...changed].join(',') || 'nothing'} (seq ${answer.seq})`);
     }

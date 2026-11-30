@@ -316,6 +316,13 @@ struct RadioConfig: Codable, Equatable {
     /// The sync hub(s), comma-separated: "host", "host:port" or a URL; the
     /// port defaults to 8772. Empty (the default) is no sync. See docs/sync.md.
     var syncHubs = ""
+    /// The antenna selector's host(s), comma-separated like `syncHubs`; the
+    /// port defaults to 8790. Empty (the default) is no selector. See
+    /// docs/antenna-selector.md.
+    var antselHosts = ""
+    /// The selector input (1...4) a preset with none of its own switches to;
+    /// 0 (the default) leaves the selector alone.
+    var antselDefault = 0
     /// Fraction of the spectrum panel given to the trace; the rest is the
     /// waterfall. Dragged on the rail between the two, and kept because how
     /// much history a band is worth is a habit, not a per-session decision.
@@ -506,6 +513,8 @@ struct RadioConfig: Codable, Equatable {
         audioDevice = (try? c.decodeIfPresent(String.self, forKey: .audioDevice)) .flatMap { $0 } ?? d.audioDevice
         uiScale = (try? c.decodeIfPresent(String.self, forKey: .uiScale)) .flatMap { $0 } ?? d.uiScale
         syncHubs = (try? c.decodeIfPresent(String.self, forKey: .syncHubs)) .flatMap { $0 } ?? d.syncHubs
+        antselHosts = (try? c.decodeIfPresent(String.self, forKey: .antselHosts)) .flatMap { $0 } ?? d.antselHosts
+        antselDefault = (try? c.decodeIfPresent(Int.self, forKey: .antselDefault)) .flatMap { $0 } ?? d.antselDefault
         spectrumSplit = (try? c.decodeIfPresent(Double.self, forKey: .spectrumSplit)) .flatMap { $0 } ?? d.spectrumSplit
         spectrumDbFloor = (try? c.decodeIfPresent(Double.self, forKey: .spectrumDbFloor)) .flatMap { $0 } ?? d.spectrumDbFloor
         spectrumDbCeil = (try? c.decodeIfPresent(Double.self, forKey: .spectrumDbCeil)) .flatMap { $0 } ?? d.spectrumDbCeil

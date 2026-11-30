@@ -198,6 +198,9 @@ and adjust:
 - `host` / `port` — your SpyServer address (the example's `192.168.1.100` is a
   placeholder).
 - `syncHubs` — the address of a [sync hub](sync.md), or empty for none.
+- `antselHosts` / `antselDefault` — the [antenna selector](antenna-selector.md)'s
+  address (empty for none) and the input a preset without one switches to
+  (0 for none).
 - `naudiodon.deviceName` — CoreAudio output device name (one of the
   entries naudiodon enumerates via `getDevices()`; the PI dropdown
   shows the same names), or `"default"` to follow the system default

@@ -5,6 +5,7 @@ import { spyService } from '../spyService.js';
 import { svgB64, tuneSvg } from '../icons.js';
 import { formatFreqLabel } from '../dialDisplay.js';
 import { isFreqReceivable } from '../deviceBands.js';
+import { selectAntennaForPreset } from '../antennaSelector.js';
 
 const MODES = ['NFM', 'WFM', 'AM', 'DSB', 'USB', 'CW', 'LSB', 'RAW'];
 export { type Preset, loadPresets, clearPresetsCache } from '../presetList.js';
@@ -61,6 +62,7 @@ export class SpyTune extends SingletonAction<TuneSettings> {
     }
     spyService.setDemodMode(p.mode);
     spyService.setFrequency(p.freq);
+    selectAntennaForPreset(p);
     await (ev.action as KeyAction<TuneSettings>).showOk();
   }
 

@@ -3,6 +3,7 @@ import { log } from './log.js';
 import { spyService, TUNE_STEP_VALUES } from './spyService.js';
 import { nextFreqForTicks, nextPresetSlot } from './tuneMath.js';
 import { loadPresets } from './presetList.js';
+import { selectAntennaForPreset } from './antennaSelector.js';
 import { autoStationLabel } from './stationLabel.js';
 import { getAudioOutputDevices } from './audioDevices.js';
 import { importFromSdrpp } from './presets.js';
@@ -112,6 +113,7 @@ async function stepPreset(d: number): Promise<PresetStep> {
   if (p.mode !== liveMode) spyService.setDemodMode(p.mode);
   spyService.setFrequency(p.freq);
   spyService.notifyForceRender();
+  selectAntennaForPreset(p);
   return 'ok';
 }
 

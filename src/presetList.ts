@@ -6,7 +6,9 @@
 import { type JpRegion } from './japanStations.js';
 import { loadDeckRxPresets, flattenPresets } from './presets.js';
 
-export interface Preset { name: string; freq: number; bandwidth: number; mode: number; }
+/** `antenna`: the antenna selector input (1..4) the station is received on;
+ *  absent means the configured default (src/antennaSelector.ts). */
+export interface Preset { name: string; freq: number; bandwidth: number; mode: number; antenna?: number; }
 type TuneSettings = { slot?: number };
 
 // presetsCache keyed on the region it was built for so a region-switch
@@ -34,6 +36,7 @@ export async function loadPresets(region?: JpRegion): Promise<Preset[]> {
   const file = await loadDeckRxPresets();
   const local: Preset[] = flattenPresets(file).map(b => ({
     name: b.name, freq: b.freq, bandwidth: b.bandwidth, mode: b.mode,
+    ...(b.antenna !== undefined ? { antenna: b.antenna } : {}),
   }));
   const result = local.sort((a, b) => a.freq - b.freq);
   presetsCache = result;

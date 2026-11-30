@@ -8,8 +8,9 @@ import { svgB64, knobSvg, dimSvg } from '../icons.js';
 import { dumpTuneLcd } from '../dialDisplay.js';
 import { makeHeaderSvg, makeBorderSvg, seg7svg, freqParts, rssiBandSvg, snrBarSvg } from '../dialDisplay.js';
 import { loadPresets, clearPresetsCache, Preset } from './spyTune.js';
-import { importFromSdrpp } from '../presets.js';
-import { subscribePresetsChanged, unsubscribePresetsChanged } from '../presetList.js';
+import { importFromSdrpp, setPresetAntenna } from '../presets.js';
+import { subscribePresetsChanged, unsubscribePresetsChanged, notifyPresetsChanged } from '../presetList.js';
+import { selectAntennaForPreset, antselConfig } from '../antennaSelector.js';
 import { lookupCallsign, isJpRegion, type JpRegion } from '../japanStations.js';
 import { autoStationLabel } from '../stationLabel.js';
 import { bandsForDevice, snapToCoveredFreq, isFreqReceivable } from '../deviceBands.js';
@@ -339,6 +340,8 @@ export class SpyDialTune extends SingletonAction<DialTuneSettings> {
           if (p?.freq) {
             this.currentFreq = p.freq;
             spyService.setFrequency(p.freq);
+            // Landing on a preset is choosing it: its antenna comes along.
+            selectAntennaForPreset(p);
             // We do NOT call setSettings here. Stream Deck SDK's setSettings
             // is a *full replace* of the action's settings object, so a
             // partial { slotIndex: idx } would null-out mode / stepHz /
@@ -452,6 +455,7 @@ export class SpyDialTune extends SingletonAction<DialTuneSettings> {
       spyService.setDemodMode(p.mode);
       spyService.setFrequency(p.freq);
       this.suppressDemodJump = false;
+      selectAntennaForPreset(p);
       await this.updateDisplay(ev.action);
     } else {
       const base = this.currentFreq > 0 ? this.currentFreq : spyService.currentFreq;
@@ -507,7 +511,27 @@ export class SpyDialTune extends SingletonAction<DialTuneSettings> {
   override async onSendToPlugin(ev: SendToPluginEvent<JsonObject, DialTuneSettings>): Promise<void> {
     if (ev.payload['action'] === 'getPresets') {
       const presets = await loadPresets(spyService.getJpActiveRegion()).catch(() => []);
-      await streamDeck.ui.sendToPropertyInspector({ action: 'presets', presets: presets as unknown as JsonObject[] });
+      await streamDeck.ui.sendToPropertyInspector({
+        action: 'presets', presets: presets as unknown as JsonObject[],
+        // For the Antenna row: shown only with a selector configured, and
+        // "Default" there names the input it stands for.
+        antsel: antselConfig().hosts.length > 0, antselDefault: antselConfig().def,
+      });
+    }
+    if (ev.payload['action'] === 'setPresetAntenna') {
+      // The PI's Antenna row for the selected station. Null clears it back to
+      // the default. The file change reaches the other devices through sync.
+      const q = ev.payload as { name?: unknown; antenna?: unknown };
+      const ok = typeof q.name === 'string' &&
+        await setPresetAntenna(q.name, typeof q.antenna === 'number' ? q.antenna : null).catch(() => false);
+      if (!ok) streamDeck.logger.warn(`[spyDialTune] setPresetAntenna refused: ${JSON.stringify(q)}`);
+      notifyPresetsChanged();
+      const presets = await loadPresets(spyService.getJpActiveRegion()).catch(() => []);
+      this.presets = presets;
+      await streamDeck.ui.sendToPropertyInspector({
+        action: 'presets', presets: presets as unknown as JsonObject[],
+        antsel: antselConfig().hosts.length > 0, antselDefault: antselConfig().def,
+      });
     }
     if (ev.payload['action'] === 'getAudioDevices') {
       const [devices, current, audioCfg] = await Promise.all([

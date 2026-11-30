@@ -1558,6 +1558,7 @@ do {
 runDeviceSettingsTests()
 runRtlTcpTests()
 runChannelTests()
+runAntennaSelectorTests()
 
 // 2026-10-11: the server address and source are changed with the link off —
 // Disconnect, change, Connect. A set never dials, and with Connect on (even

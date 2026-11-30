@@ -9,6 +9,7 @@ import { readFile, writeFile, mkdir } from 'fs/promises';
 import { join, dirname } from 'path';
 import { homedir } from 'os';
 import { lookupJpStation } from './japanStations.js';
+import { validAntenna, ANTSEL_MIN_HZ } from './antennaSelector.js';
 
 declare const __dirname: string;
 
@@ -30,6 +31,9 @@ export interface PresetEntry {
   frequency: number;
   bandwidth: number;
   mode: number;
+  /** Antenna selector input (1..4) this station is received on. Absent: the
+   *  configured default (src/antennaSelector.ts). */
+  antenna?: number;
 }
 export interface PresetList {
   bookmarks: Record<string, PresetEntry>;
@@ -75,15 +79,17 @@ export async function saveDeckRxPresets(presets: PresetFile): Promise<void> {
 /** Flatten the nested PresetFile structure into a freq-sorted Preset[] (the
  *  shape the Tune dial preset cycler consumes). Stable across list keys —
  *  list order does not influence the result. */
-export function flattenPresets(p: PresetFile): Array<{ name: string; freq: number; bandwidth: number; mode: number }> {
-  const out: Array<{ name: string; freq: number; bandwidth: number; mode: number }> = [];
+export function flattenPresets(p: PresetFile): Array<{ name: string; freq: number; bandwidth: number; mode: number; antenna?: number }> {
+  const out: Array<{ name: string; freq: number; bandwidth: number; mode: number; antenna?: number }> = [];
   for (const list of Object.values(p.lists ?? {})) {
     for (const [name, bm] of Object.entries(list.bookmarks ?? {})) {
+      const antenna = validAntenna(bm.antenna);
       out.push({
         name,
         freq: Math.round(bm.frequency),
         bandwidth: bm.bandwidth,
         mode: bm.mode,
+        ...(antenna !== undefined ? { antenna } : {}),
       });
     }
   }
@@ -208,6 +214,26 @@ export async function importFromSdrpp(sdrPath = sdrConfigPath()): Promise<{ adde
   }
   await saveDeckRxPresets(dst);
   return { added, skipped, migrated, lists };
+}
+
+/**
+ * Set or clear (null) the antenna of the preset called `name`. Returns false
+ * when no preset has that name. Below ANTSEL_MIN_HZ the selector is not in
+ * the signal path, so an antenna there is refused (also false).
+ */
+export async function setPresetAntenna(name: string, antenna: number | null): Promise<boolean> {
+  const file = await loadDeckRxPresets();
+  const n = antenna === null ? null : validAntenna(antenna);
+  if (n === undefined) return false;
+  for (const list of Object.values(file.lists)) {
+    const bm = list.bookmarks?.[name];
+    if (!bm) continue;
+    if (n !== null && !(bm.frequency >= ANTSEL_MIN_HZ)) return false;
+    if (n === null) delete bm.antenna; else bm.antenna = n;
+    await saveDeckRxPresets(file);
+    return true;
+  }
+  return false;
 }
 
 export function getDeckRxPresetsPath(): string { return presetsPath(); }

@@ -130,6 +130,15 @@ the plugin works exactly as it does alone; an edit made meanwhile goes up the ne
 time the hub answers. What the hub is, how to run one and what it carries:
 [Sync](sync.md).
 
+## Antenna per preset
+
+Optional. With a remote-controlled antenna switch, a preset can name the
+antenna its station is received on: set `"antselHosts": "host"` (and
+`"antselDefault"`, the input for presets with none) in `config.json`, then pick
+a station in the Tune dial's settings and its **Antenna**. Choosing the preset
+from the dial, a preset key or the knob switches to it. See
+[Antenna selector](antenna-selector.md).
+
 ## External knob control (HTTP)
 
 The plugin listens on `127.0.0.1:8771` so an external hardware knob can drive the

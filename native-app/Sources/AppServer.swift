@@ -185,6 +185,8 @@ final class AppServer {
             return ok("\"receiver\":\"native-app\",\"connected\":\(radio.isConnected)"
                 + ",\"host\":\"\(radio.config.host)\",\"port\":\(radio.config.port)"
                 + ",\"syncHubs\":\"\(radio.config.syncHubs.replacingOccurrences(of: "\"", with: ""))\""
+                + ",\"antselHosts\":\"\(radio.config.antselHosts.replacingOccurrences(of: "\"", with: ""))\""
+                + ",\"antselDefault\":\(radio.config.antselDefault)"
                 + ",\"autoDirect\":\(radio.config.autoDirect)"
                 + ",\"autoAudio\":\(radio.config.autoAudio)"
                 + ",\"audio\":\(radio.audioEnabled)"
@@ -576,6 +578,13 @@ final class AppServer {
             // Empty is allowed: it turns sync off.
             c.syncHubs = raw.trimmingCharacters(in: .whitespaces)
             syncChanged = true
+        case "antselHosts":
+            // Empty is allowed: no antenna selector. Read per preset choice,
+            // so there is nothing to restart.
+            c.antselHosts = raw.trimmingCharacters(in: .whitespaces)
+        case "antselDefault":
+            guard let n = Int(raw.trimmingCharacters(in: .whitespaces)), (0...4).contains(n) else { return false }
+            c.antselDefault = n
         default: return false
         }
         c.save()

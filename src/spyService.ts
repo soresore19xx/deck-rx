@@ -220,6 +220,11 @@ interface Config {
   /// Sync hub(s), comma-separated "host[:port]" (docs/sync.md). Empty or
   /// absent: no sync.
   syncHubs?: string;
+  /// Antenna selector host(s), comma-separated "host[:port]", and the input
+  /// a preset without one of its own selects (0: none). Read by
+  /// antennaSelector.ts (docs/antenna-selector.md).
+  antselHosts?: string;
+  antselDefault?: number;
   muted?: boolean;
   tuneMode?: 'preset' | 'vfo';
   tuneStepHz?: number;
@@ -2342,9 +2347,11 @@ class SpyService {
       tuneStepHz:    typeof cfg.tuneStepHz === 'number' && cfg.tuneStepHz > 0 ? cfg.tuneStepHz : undefined,
       jpRegion:      isJpRegion(cfg.jpRegion) ? cfg.jpRegion : undefined,
       autoSyncSdrpp: !!cfg.autoSyncSdrpp,
-      // Read by syncClient.ts, not here; carried so a whole-config rewrite
-      // (updateAudioConfig) does not drop it.
+      // Read by syncClient.ts / antennaSelector.ts, not here; carried so a whole-config rewrite
+      // (updateAudioConfig) does not drop them.
       syncHubs:      typeof cfg.syncHubs === 'string' ? cfg.syncHubs : undefined,
+      antselHosts:   typeof cfg.antselHosts === 'string' ? cfg.antselHosts : undefined,
+      antselDefault: typeof cfg.antselDefault === 'number' ? cfg.antselDefault : undefined,
     };
   }
 

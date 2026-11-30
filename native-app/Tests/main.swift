@@ -1576,6 +1576,18 @@ do {
     check("address: the receiver reports Connect as on", srv.receiverDirect(set: nil, value: nil, action: nil)["connected"] as? Bool == true)
     ar.disconnect()
     _ = srv.receiverDirect(set: "port", value: String(p0), action: nil)
+
+    // Options' SERVER rows (Sync hub, Antenna sel, Default ANT) appear only
+    // when the receiver reports these, and set through the same call.
+    j = srv.receiverDirect(set: "antselHosts", value: "10.0.0.5, 10.0.0.6", action: nil)
+    check("options: the antenna selector hosts are reported and set",
+          j["antselHosts"] as? String == "10.0.0.5, 10.0.0.6" && j["syncHubs"] is String, "\(j)")
+    j = srv.receiverDirect(set: "antselDefault", value: "4", action: nil)
+    check("options: the default antenna is set", j["antselDefault"] as? Int == 4)
+    j = srv.receiverDirect(set: "antselDefault", value: "5", action: nil)
+    check("options: an antenna out of 0-4 is refused", (j["ok"] as? Bool) == false && ar.config.antselDefault == 4)
+    _ = srv.receiverDirect(set: "antselHosts", value: "", action: nil)
+    _ = srv.receiverDirect(set: "antselDefault", value: "0", action: nil)
 }
 
 section("WFM pilot notch and multipath equaliser")

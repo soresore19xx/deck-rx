@@ -430,6 +430,13 @@ final class AppServer {
             "connected": radio.wantConnection,
             "uiScale": c.uiScale,
             "uiScales": UI.names,
+            // The SERVER group's Sync hub, Antenna sel and Default ANT rows
+            // show only when these are here. The Sync hub row had been in the
+            // panel since the hub became a setting, with nothing here to make
+            // it appear.
+            "syncHubs": c.syncHubs,
+            "antselHosts": c.antselHosts,
+            "antselDefault": c.antselDefault,
         ]
     }
 

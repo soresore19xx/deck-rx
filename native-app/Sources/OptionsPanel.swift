@@ -543,12 +543,14 @@ final class OptionsPanel: NSView {
         // The sync hub (docs/sync.md), Solo only: the plugin's receiver has
         // its own in config.json and does not report it here. Empty is no sync.
         if rx["syncHubs"] != nil {
-            server.append(editRow("Sync hub", "rx.syncHubs", width: S(128)))
+            // Narrower than Host's: at 128 the label keeps six characters
+            // ("Sync hu"); the address scrolls inside the field anyway.
+            server.append(editRow("Sync hub", "rx.syncHubs", width: S(112)))
         }
         // The antenna selector (docs/antenna-selector.md), Solo only like the
         // sync hub. Empty is none; the default input is 0 (none) or 1-4.
         if rx["antselHosts"] != nil {
-            server.append(editRow("Antenna sel", "rx.antselHosts", width: S(128)))
+            server.append(editRow("Antenna sel", "rx.antselHosts", width: S(88)))
             server.append(editRow("Default ANT", "rx.antselDefault", width: S(64)))
         }
         inBox = false

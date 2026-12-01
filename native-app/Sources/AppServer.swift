@@ -37,6 +37,9 @@ final class AppServer {
     /// options panel, or the same change made over the endpoint (by curl, by
     /// another machine) would set the value and leave the screen alone.
     var onUiScaleChanged: (() -> Void)?
+    /// The preset store changed under the window (the Antenna row kept a
+    /// station's antenna): its preset list holds the antennas and is read again.
+    var onPresetsChanged: (() -> Void)?
 
     private let controlPort: UInt16
     private let spectrumPath: String
@@ -606,10 +609,14 @@ final class AppServer {
             c.antselDefault = n
             antselChanged = true
         case "antenna":
-            // Picked by hand in the Antenna row: switch now, nothing saved.
+            // Picked by hand in the Antenna row: switch now, and on a preset
+            // keep it as that station's antenna (AntennaSelector.pickByHand).
+            // No config change, so nothing below applies.
             let v = raw.replacingOccurrences(of: "ANT", with: "").trimmingCharacters(in: .whitespaces)
             guard let n = Int(v), AntennaSelector.valid(n) != nil else { return false }
-            AntennaSelector.shared.selectNow(n)
+            if AntennaSelector.shared.pickByHand(n, freqHz: Double(radio.frequency), mode: radio.mode) {
+                DispatchQueue.main.async { self.onPresetsChanged?() }
+            }
             return true
         default: return false
         }

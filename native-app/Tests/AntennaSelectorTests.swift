@@ -185,6 +185,43 @@ func runAntennaSelectorTests() {
     A.shared.reapply(freqHz: 81_350_000, mode: 1, presets: onAir)
     A.shared.waitIdle()
     check("antsel: off a preset, reapply does nothing", home.log.count == 7, "\(home.log)")
+    // The Antenna row: switches, and on a preset keeps the pick as the
+    // station's antenna (2026-12-02: ANT 2 on 77.5 MHz went back to ANT 4 at
+    // the next choice of the preset, since the pick was never stored).
+    let hdir = NSTemporaryDirectory() + "antsel-hand-\(getpid())"
+    try? FileManager.default.createDirectory(atPath: hdir, withIntermediateDirectories: true)
+    let hpath = hdir + "/presets.json"
+    try? PresetStore.save(["General": [
+        "NHK-FM JOXU-FM": .init(frequency: 77_500_000, bandwidth: 250_000, mode: 1),
+        "77.5 NFM": .init(frequency: 77_500_000, bandwidth: 12_500, mode: 0),
+        "FM CATV": .init(frequency: 80_400_000, bandwidth: 200_000, mode: 1, antenna: 2),
+        "MW TBS": .init(frequency: 954_000, bandwidth: 9000, mode: 2),
+    ]], path: hpath)
+    func ant(_ name: String) -> Int? { PresetStore.load(path: hpath)["General"]?[name]?.antenna }
+    let kept = A.shared.pickByHand(2, freqHz: 77_500_000, mode: 1, path: hpath)
+    A.shared.waitIdle()
+    check("antsel hand: on a preset the pick switches and is kept by that station",
+          kept && ant("NHK-FM JOXU-FM") == 2 && home.log.last == "POST /select {\"input\":2}", "\(home.log)")
+    check("antsel hand: the same frequency in another mode is left alone", ant("77.5 NFM") == nil)
+    let again = A.shared.pickByHand(2, freqHz: 77_500_000, mode: 1, path: hpath)
+    A.shared.waitIdle()
+    check("antsel hand: the same pick again writes nothing", !again && ant("NHK-FM JOXU-FM") == 2)
+    A.shared.pickByHand(4, freqHz: 80_400_000, mode: 1, path: hpath)
+    A.shared.waitIdle()
+    check("antsel hand: the default's own number is kept as no antenna of its own",
+          ant("FM CATV") == nil && home.log.last == "POST /select {\"input\":4}", "\(home.log)")
+    let off = A.shared.pickByHand(3, freqHz: 77_550_000, mode: 1, path: hpath)
+    A.shared.waitIdle()
+    check("antsel hand: off a preset it only switches",
+          !off && home.log.last == "POST /select {\"input\":3}" && ant("NHK-FM JOXU-FM") == 2, "\(home.log)")
+    let mw = A.shared.pickByHand(2, freqHz: 954_000, mode: 2, path: hpath)
+    A.shared.waitIdle()
+    check("antsel hand: below 30 MHz nothing is kept", !mw && ant("MW TBS") == nil)
+    // With no own preset in the tuned mode, the entries at the frequency take it.
+    _ = try? PresetStore.setAntenna(3, freqHz: 77_500_000, mode: 2, path: hpath)
+    check("store: no entry in the mode, every entry at the frequency takes it",
+          ant("NHK-FM JOXU-FM") == 3 && ant("77.5 NFM") == 3)
+    try? FileManager.default.removeItem(atPath: hdir)
     c.antselDefault = 0
     c.save()
     unsetenv("DECK_RX_ANTSEL_HOSTS")

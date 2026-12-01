@@ -175,7 +175,8 @@ antenna its station is received on, and choosing the preset switches to it:
 give the switch's address in Options → SERVER → **Antsel host** (and the input
 for presets with none of their own in **Default ANT**), then set a preset's
 **Antenna** in its Edit sheet. Options → RF → **Antenna** shows the input in use
-and switches by hand. See [Antenna selector](antenna-selector.md).
+and switches by hand; tuned to a preset, the pick is kept as that preset's
+antenna. See [Antenna selector](antenna-selector.md).
 
 ## Copying it to another Mac
 

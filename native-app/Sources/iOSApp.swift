@@ -1641,6 +1641,7 @@ final class RadioViewController: UIViewController {
             self?.rebuildMarkers()
             self?.refresh()
         }
+        vc.onPresetsChanged = { [weak self] in self?.reloadPresets() }
         let nav = UINavigationController(rootViewController: vc)
         nav.modalPresentationStyle = .formSheet
         present(nav, animated: true)
@@ -2299,6 +2300,8 @@ final class VerticalSliderHost: UIView {
 final class OptionsViewController: UITableViewController {
     private let radio: LocalRadio
     private let onChange: () -> Void
+    /// The preset store changed (the Antenna row kept a station's antenna).
+    var onPresetsChanged: (() -> Void)?
 
     private enum Kind {
         case bool(get: () -> Bool, set: (Bool) -> Void)
@@ -2491,8 +2494,13 @@ final class OptionsViewController: UITableViewController {
             let at = (sections[i].rows.firstIndex { $0.title == "Station gain" } ?? sections[i].rows.count - 1) + 1
             sections[i].rows.insert(Row(title: "Antenna", kind: .text(options: ["ANT 1", "ANT 2", "ANT 3", "ANT 4"],
                 get: { AntennaSelector.shared.current.map { "ANT \($0)" } ?? "—" },
-                set: { v in
-                    if let n = Int(v.replacingOccurrences(of: "ANT ", with: "")) { AntennaSelector.shared.selectNow(n) }
+                set: { [weak self] v in
+                    // On a preset the pick is kept as that station's antenna
+                    // (AntennaSelector.pickByHand); the preset list holds the
+                    // antennas, so it is read again.
+                    guard let n = Int(v.replacingOccurrences(of: "ANT ", with: "")),
+                          AntennaSelector.shared.pickByHand(n, freqHz: Double(r.frequency), mode: r.mode) else { return }
+                    self?.onPresetsChanged?()
                 })), at: at)
             AntennaSelector.shared.refresh(minInterval: 1) { [weak self] in self?.tableView.reloadData() }
         }

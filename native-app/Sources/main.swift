@@ -1983,6 +1983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         server.onStateChange = { [weak self] in self?.syncSource() }
         server.onUiScaleChanged = { [weak self] in self?.rebuildForScale() }
+        server.onPresetsChanged = { [weak self] in self?.view.presetList.reload() }
         radio.onState = { [weak self] in self?.syncSource() }
         wire(view)
 #endif

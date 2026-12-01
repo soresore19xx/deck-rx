@@ -52,15 +52,19 @@ switch by hand, use the Antenna row below.
 
 Solo and the iPad have an **Antenna** row under RF in Options (shown with a
 selector configured): it shows the input the switch is on now, and picking
-ANT 1–4 there switches at once, whatever is tuned. The next preset chosen
-switches again as that preset says. The plugin has no such control.
+ANT 1–4 there switches at once, whatever is tuned. When the receiver is on a
+preset at 30 MHz and up, the pick is also kept as that preset's antenna, so
+choosing the preset again comes back to it; picking the **Default ANT**'s own
+number sets the preset back to the default. Off a preset it only switches,
+and the next preset chosen switches again as that preset says. The plugin has
+no such control.
 
 ## The antenna of a preset
 
 | Receiver | Where |
 | --- | --- |
-| Solo | the preset list's **Edit** → **Antenna**: Default, or ANT 1–4 |
-| iPad | long-press a preset → the **Antenna** field: 1–4, empty for the default |
+| Solo | the preset list's **Edit** → **Antenna**: Default, or ANT 1–4; or, tuned to the preset, Options → RF → **Antenna** |
+| iPad | long-press a preset → the **Antenna** field: 1–4, empty for the default; or, tuned to the preset, Options → RF → **Antenna** |
 | plugin | the Tune dial's settings: pick the **Station**, then its **Antenna** |
 
 It is stored with the preset (`"antenna": N` in the preset store, absent for the

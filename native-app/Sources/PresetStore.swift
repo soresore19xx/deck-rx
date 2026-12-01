@@ -136,6 +136,31 @@ enum PresetStore {
         try save(lists, path: path)
     }
 
+    /// Give the station the receiver is on the antenna `antenna` (nil for the
+    /// default): every entry at `freqHz`, only those in `mode` when there are
+    /// any — the station `AntennaSelector.reapply` would find, whichever of
+    /// them it finds. Below `AntennaSelector.minHz`, on no entry, or already
+    /// so, nothing is written (a write moves the file's time, which sync reads
+    /// as an edit). Returns whether the store changed.
+    @discardableResult
+    static func setAntenna(_ antenna: Int?, freqHz: Double, mode: Int, path: String? = nil) throws -> Bool {
+        guard freqHz >= AntennaSelector.minHz else { return false }
+        var lists = load(path: path)
+        let f = freqHz.rounded()
+        let at = lists.flatMap { list in
+            list.value.filter { $0.value.frequency.rounded() == f }.map { (list: list.key, name: $0.key, mode: $0.value.mode) }
+        }
+        let inMode = at.filter { $0.mode == mode }
+        let ant = AntennaSelector.valid(antenna)
+        var changed = false
+        for e in (inMode.isEmpty ? at : inMode) where lists[e.list]?[e.name]?.antenna != ant {
+            lists[e.list]?[e.name]?.antenna = ant
+            changed = true
+        }
+        if changed { try save(lists, path: path) }
+        return changed
+    }
+
     static func save(_ lists: [String: [String: Entry]], path: String? = nil) throws {
         var root: [String: Any] = [:]
         var out: [String: Any] = [:]

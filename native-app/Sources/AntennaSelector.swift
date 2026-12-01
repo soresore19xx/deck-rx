@@ -119,6 +119,23 @@ final class AntennaSelector {
         if start { queue.async { self.drain() } }
     }
 
+    /// The Antenna row's pick: switch to `n` now and, when the receiver sits on
+    /// a preset at 30 MHz and up, keep `n` as that station's antenna, so
+    /// choosing the station again comes back to it. A pick that only switched
+    /// was undone by the next choice of the preset (2026-12-02: ANT 2 picked
+    /// on 77.5 MHz went back to the default ANT 4). The default's own number
+    /// is kept as no antenna of its own, as the Edit sheet's "Default" is.
+    /// Returns whether the preset store changed: the caller's preset list
+    /// holds each preset's antenna and has to be read again.
+    @discardableResult
+    func pickByHand(_ n: Int, freqHz: Double, mode: Int, path: String? = nil) -> Bool {
+        guard let n = Self.valid(n) else { return false }
+        selectNow(n)
+        let (hosts, def) = Self.configured()
+        guard !hosts.isEmpty else { return false }
+        return (try? PresetStore.setAntenna(n == def ? nil : n, freqHz: freqHz, mode: mode, path: path)) ?? false
+    }
+
     private func order(_ hosts: [String]) -> [String] {
         lock.lock(); let last = lastHost; lock.unlock()
         return last.flatMap { l in hosts.contains(l) ? [l] + hosts.filter { $0 != l } : nil } ?? hosts

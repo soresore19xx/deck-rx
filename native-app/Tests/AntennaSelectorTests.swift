@@ -89,6 +89,11 @@ func runAntennaSelectorTests() {
           A.antenna(forFreq: 80_000_000, own: nil, default: 4) == 4 && A.antenna(forFreq: 80_000_000, own: nil, default: 0) == nil)
     check("antsel: an out-of-range input counts as none",
           A.antenna(forFreq: 80_000_000, own: 5, default: 4) == 4 && A.antenna(forFreq: 80_000_000, own: 0, default: 0) == nil)
+    // The log lines: a preset name in the text is not a format.
+    check("appLog: interpolated text with no arguments is taken as it is",
+          appLogText("[antsel] ANT2 for 100%@ FM", []) == "[antsel] ANT2 for 100%@ FM")
+    check("appLog: with arguments it formats as NSLog did",
+          appLogText("[ui] %@ = %.2f, %d", ["scale", 1.5, 3]) == "[ui] scale = 1.50, 3")
     check("antsel hosts: empty, a bare host, a port and a URL",
           A.parseHosts(" , ").isEmpty && A.parseHosts("box.local") == ["http://box.local:8790"]
           && A.parseHosts("10.0.0.5:9000, http://h:8790") == ["http://10.0.0.5:9000", "http://h:8790"],

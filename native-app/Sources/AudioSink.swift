@@ -416,7 +416,7 @@ final class AudioSink {
         // refusing to play at all.
         if let id = Self.outputDeviceID(named: deviceName) {
             do { try engine.outputNode.auAudioUnit.setDeviceID(id) }
-            catch { NSLog("[audio] could not open \(deviceName): \(error.localizedDescription)") }
+            catch { appLog("[audio] could not open \(deviceName): \(error.localizedDescription)") }
         }
         #endif
         engine.connect(node, to: engine.mainMixerNode, format: fmt)
@@ -497,7 +497,7 @@ final class AudioSink {
                 self.mixTapBytes += pcm.count * 2
             }
             mixTapInstalled = true
-            NSLog("[tap] post-mix → \(path) (\(rate) Hz x \(ch) ch)")
+            appLog("[tap] post-mix → \(path) (\(rate) Hz x \(ch) ch)")
         } else if !wanted, mixTapInstalled {
             closeMixTap()
         }
@@ -513,7 +513,7 @@ final class AudioSink {
         withUnsafeBytes(of: &riff) { _ = pwrite(mixTapFd, $0.baseAddress, 4, 4) }
         withUnsafeBytes(of: &data) { _ = pwrite(mixTapFd, $0.baseAddress, 4, 40) }
         close(mixTapFd)
-        NSLog("[tap] post-mix closed: \(mixTapPath) (\(mixTapBytes) bytes)")
+        appLog("[tap] post-mix closed: \(mixTapPath) (\(mixTapBytes) bytes)")
         mixTapFd = -1; mixTapBytes = 0
     }
 

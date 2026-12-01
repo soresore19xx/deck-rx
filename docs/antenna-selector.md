@@ -90,9 +90,17 @@ ANT or the address changes in Options while the receiver is on a preset.
 
 The tune never waits for the switch. Choices made in quick succession send
 only the last; if the switch is already on that input nothing is sent. What
-happened goes to the log under `[antsel]` (the plugin's log, or the system log
-for Solo and the iPad): the switch, "already there", or "no selector connected"
-when no listed host has it.
+happened goes to the log under `[antsel]`: the switch, "already there", or "no
+selector connected" when no listed host has it. The plugin writes it to its own
+log; Solo and the iPad write it to the system log under the subsystem
+`deck-rx`, which on the Mac reads as
+
+```sh
+log show --last 30m --predicate 'subsystem == "deck-rx"'
+```
+
+and for the iPad in Console.app with the iPad selected and `subsystem:deck-rx`
+in the search field.
 
 ## Testing
 

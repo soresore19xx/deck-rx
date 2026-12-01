@@ -199,20 +199,20 @@ final class AntennaSelector {
             lock.lock(); lastHost = h; known = st.json?["input"] as? Int; lock.unlock()
             // Already there: the front buttons and the other apps move it too.
             if st.json?["input"] as? Int == n {
-                NSLog("[antsel] ANT\(n) for \(why): already there (\(h))")
+                appLog("[antsel] ANT\(n) for \(why): already there (\(h))")
                 return
             }
             let r = request("\(h)/select", body: ["input": n])
             if r.code == 200 {
                 lock.lock(); known = n; lock.unlock()
-                NSLog("[antsel] ANT\(n) for \(why) (\(h))")
+                appLog("[antsel] ANT\(n) for \(why) (\(h))")
             } else {
-                NSLog("[antsel] ANT\(n) for \(why): \(h) answered \(r.error ?? "HTTP \(r.code)") \(r.json?["error"] as? String ?? "")")
+                appLog("[antsel] ANT\(n) for \(why): \(h) answered \(r.error ?? "HTTP \(r.code)") \(r.json?["error"] as? String ?? "")")
             }
             return
         }
         lock.lock(); known = nil; lock.unlock()
-        NSLog("[antsel] ANT\(n) for \(why): no selector connected (\(missed.joined(separator: "; ")))")
+        appLog("[antsel] ANT\(n) for \(why): no selector connected (\(missed.joined(separator: "; ")))")
     }
 
     private func request(_ url: String, body: [String: Any]? = nil) -> (code: Int, json: [String: Any]?, error: String?) {

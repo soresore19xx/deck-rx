@@ -74,7 +74,7 @@ final class SpectrumFeed {
         // sockaddr_un.sun_path is 104 bytes on macOS; a longer path fails with
         // a misleading EADDRINUSE, so refuse it here rather than puzzle later.
         guard path.utf8.count < 104 else {
-            NSLog("[spectrum] socket path too long: \(path)")
+            appLog("[spectrum] socket path too long: \(path)")
             return
         }
         let s = socket(AF_UNIX, SOCK_STREAM, 0)

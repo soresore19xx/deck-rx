@@ -197,7 +197,7 @@ final class RadioViewController: UIViewController {
             // trace is left with is the slack, and the keyboard has to fit
             // inside it.
             let fixed = size.height - self.spectrum.bounds.height
-            NSLog("[ui] window %.0f x %.0f pt (screen %.0f x %.0f), scale %@ = %.2f, fixed %.0f (controls %.0f) trace %.0f, keyboard guide top %.0f",
+            appLog("[ui] window %.0f x %.0f pt (screen %.0f x %.0f), scale %@ = %.2f, fixed %.0f (controls %.0f) trace %.0f, keyboard guide top %.0f",
                   size.width, size.height, screen.width, screen.height,
                   self.radio.config.uiScale, UI.scale, fixed,
                   self.controlsBlock?.bounds.height ?? 0, self.spectrum.bounds.height,

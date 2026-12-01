@@ -1,4 +1,38 @@
 import Foundation
+import os
+
+/// The app's log lines (`[antsel] …`, `[sync] …`), in NSLog's call shape.
+/// NSLog's text reaches the unified log as `<private>` on current macOS and
+/// iOS, so what the docs point at could not be read there (2026-12-02: no
+/// `[antsel]` line of Solo's could be found). Here the text is public, under
+/// the subsystem `deck-rx`:
+///
+///     log show --last 30m --predicate 'subsystem == "deck-rx"'
+///
+/// and, as NSLog did, also on stderr, for a run from a terminal. With no
+/// arguments the text is taken as it is, not as a format: most calls build it
+/// by interpolation, and a preset name holding "%@" would otherwise be read as
+/// a specifier with nothing behind it.
+private let appLogger = Logger(subsystem: "deck-rx", category: "app")
+private let appLogStamp: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+    return f
+}()
+private let appLogLock = NSLock()
+
+func appLogText(_ format: String, _ args: [CVarArg]) -> String {
+    args.isEmpty ? format : String(format: format, arguments: args)
+}
+
+func appLog(_ format: String, _ args: CVarArg...) {
+    let s = appLogText(format, args)
+    appLogger.notice("\(s, privacy: .public)")
+    appLogLock.lock()
+    let line = "\(appLogStamp.string(from: Date())) \(ProcessInfo.processInfo.processName)[\(getpid())] \(s)\n"
+    appLogLock.unlock()
+    FileHandle.standardError.write(Data(line.utf8))
+}
 
 #if canImport(UIKit)
 import UIKit

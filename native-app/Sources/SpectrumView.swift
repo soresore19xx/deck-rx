@@ -674,7 +674,7 @@ final class SpectrumView: XView {
         let width = max(16, Int(Double(count) / z))
         guard count > 0, width < count else { super.scrollWheel(with: event); return }
         if ProcessInfo.processInfo.environment["DECKRX_SCROLL_DIAG"] == "1" {
-            NSLog("[scroll] phase=%d momentum=%d precise=%d inverted=%d dx=%.3f dy=%.3f",
+            appLog("[scroll] phase=%d momentum=%d precise=%d inverted=%d dx=%.3f dy=%.3f",
                   Int(event.phase.rawValue), Int(event.momentumPhase.rawValue),
                   event.hasPreciseScrollingDeltas ? 1 : 0,
                   event.isDirectionInvertedFromDevice ? 1 : 0,

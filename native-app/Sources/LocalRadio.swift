@@ -835,10 +835,10 @@ final class LocalRadio {
                     .replacingOccurrences(of: "Z", with: "")
                 let path = Self.tapDir + "deck-rx-solo-iq-\(iqRate)-\(stamp).bin"
                 iqTapFd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-                if iqTapFd >= 0 { NSLog("[tap] iq → \(path)") }
+                if iqTapFd >= 0 { appLog("[tap] iq → \(path)") }
             } else if !wanted, iqTapFd >= 0 {
                 close(iqTapFd); iqTapFd = -1
-                NSLog("[tap] iq closed")
+                appLog("[tap] iq closed")
             }
         }
         guard iqTapFd >= 0 else { return }
@@ -926,7 +926,7 @@ final class LocalRadio {
                 if fd >= 0 {
                     _ = h.withUnsafeBytes { write(fd, $0.baseAddress, 44) }
                     tapFd = fd; tapBytes = 0; tapPath = path
-                    NSLog("[tap] audio → \(path) (\(rate) Hz x \(ch) ch)")
+                    appLog("[tap] audio → \(path) (\(rate) Hz x \(ch) ch)")
                 }
             } else if !wanted, tapFd >= 0 {
                 closeTap()
@@ -950,7 +950,7 @@ final class LocalRadio {
         withUnsafeBytes(of: &riff) { _ = pwrite(tapFd, $0.baseAddress, 4, 4) }
         withUnsafeBytes(of: &data) { _ = pwrite(tapFd, $0.baseAddress, 4, 40) }
         close(tapFd)
-        NSLog("[tap] audio closed: \(tapPath) (\(tapBytes) bytes)")
+        appLog("[tap] audio closed: \(tapPath) (\(tapBytes) bytes)")
         tapFd = -1; tapBytes = 0
     }
 
@@ -1470,7 +1470,7 @@ final class LocalRadio {
         guard mode == 1 else { return }
         let hz = Double(frequency)
         StationMono.shared.set(freqHz: hz, mono: !stereo)
-        NSLog("[stereo] \(Int(hz)) Hz: \(stereoWanted ? "stereo" : "mono")")
+        appLog("[stereo] \(Int(hz)) Hz: \(stereoWanted ? "stereo" : "mono")")
         onState?()
     }
     var stereoLocked: Bool { other.stereoLocked }
@@ -1581,7 +1581,7 @@ final class LocalRadio {
             // code demonstrably works on the Mac. Say what was sent and under
             // what authority, because a setting sent without control is
             // accepted by the socket and ignored by the server.
-            NSLog("[gain] sent index \(g) digital \(digital) canControl \(self.canControl)")
+            appLog("[gain] sent index \(g) digital \(digital) canControl \(self.canControl)")
             self.client.setSetting(.gain, g)
             self.client.setSetting(.iqDigitalGain, digital)
             self.gainLock.lock(); self.lastSentGain = g; self.gainLock.unlock()
@@ -2064,7 +2064,7 @@ extension LocalRadio {
     func saveStationGain() -> Bool {
         guard let key = gainKeyNow, deviceInfo != nil else { return false }
         gainMemory.save(key, Int(gain))
-        NSLog("[gain] saved \(gain) for \(key)")
+        appLog("[gain] saved \(gain) for \(key)")
         onMain { self.onState?() }
         return true
     }
@@ -2075,7 +2075,7 @@ extension LocalRadio {
     func clearStationGain() -> Bool {
         guard let key = gainKeyNow, deviceInfo != nil else { return false }
         gainMemory.forget(key)
-        NSLog("[gain] cleared \(key)")
+        appLog("[gain] cleared \(key)")
         onMain { self.onGainLanding("cleared"); self.onState?() }
         return true
     }
@@ -2109,7 +2109,7 @@ extension LocalRadio {
         stationGain = g
         gainLock.lock(); let sent = lastSentGain; gainLock.unlock()
         if force || sent != gain {
-            NSLog("[gain] \(why) -> \(gain)")
+            appLog("[gain] \(why) -> \(gain)")
             queue.async { self.sendGain() }
         }
         onState?()
@@ -2164,7 +2164,7 @@ extension LocalRadio {
         guard let info = deviceInfo, let key = gainKeyNow, info.maxGainIndex > 0,
               GainSearch.measureChannel(mode: mode) != nil, iqRate > 0 else { return }
         guard isConnected, canControl else {
-            NSLog("[gain] search skipped: connected \(isConnected) control \(canControl)")
+            appLog("[gain] search skipped: connected \(isConnected) control \(canControl)")
             return
         }
         let token = currentGainToken
@@ -2272,7 +2272,7 @@ extension LocalRadio {
             .compactMap { r in r.quietDb.map { String(format: "%d:%.1f", r.gain, $0) } }.joined(separator: " ")
         guard let best = GainSearch.pickGain(results) else {
             let line = "search \(freq) mode=\(mode): no station to judge (C/N dB \(table()))  quiet dB \(quiets) — band gain"
-            NSLog("[gain] \(line)")
+            appLog("[gain] \(line)")
             DispatchQueue.main.async { self.lastGainSearch = line }
             DispatchQueue.main.async {
                 guard !stale() else { return }
@@ -2286,7 +2286,7 @@ extension LocalRadio {
         let line = "search \(freq) mode=\(mode) -> \(best)  (C/N dB \(table()))  quiet dB \(quiets)  sig/floor dBFS \(levels)  " +
             "\(Int(Date().timeIntervalSince(started) * 1000)) ms, settle \(settle.joined(separator: "/"))" +
             "  peak dBFS/full \(peaks.joined(separator: " "))"
-        NSLog("[gain] \(line)")
+        appLog("[gain] \(line)")
         DispatchQueue.main.async { self.lastGainSearch = line }
         DispatchQueue.main.async {
             guard !stale() else { return }

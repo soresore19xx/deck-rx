@@ -194,7 +194,7 @@ final class SyncClient {
     func start() {
         let h = Self.configuredHubs()
         guard !h.isEmpty else {
-            NSLog("[sync] no hub configured — sync disabled")
+            appLog("[sync] no hub configured — sync disabled")
             queue.async { self.timer?.cancel(); self.timer = nil; self.hubs = [] }
             return
         }
@@ -288,7 +288,7 @@ final class SyncClient {
             }
         }
         guard let answer else {
-            if lastResult != "offline" { NSLog("[sync] hub out of reach, working from the local files") }
+            if lastResult != "offline" { appLog("[sync] hub out of reach, working from the local files") }
             lastResult = "offline"
             return
         }
@@ -325,7 +325,7 @@ final class SyncClient {
             try? d.write(to: URL(fileURLWithPath: statePath), options: .atomic)
         }
         if !recs.isEmpty || !changed.isEmpty || lastResult != "synced" {
-            NSLog("[sync] \(lastHub ?? ""): sent \(recs.count), took in \(changed.sorted().joined(separator: ",")) (seq \(answer.seq))")
+            appLog("[sync] \(lastHub ?? ""): sent \(recs.count), took in \(changed.sorted().joined(separator: ",")) (seq \(answer.seq))")
         }
         lastResult = "synced"
     }

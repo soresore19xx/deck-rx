@@ -336,9 +336,9 @@ enum Receiver {
         var req = URLRequest(url: url)
         req.timeoutInterval = 2
         URLSession.shared.dataTask(with: req) { _, resp, err in
-            if let err { NSLog("[control] \(path): \(err.localizedDescription)"); return }
+            if let err { appLog("[control] \(path): \(err.localizedDescription)"); return }
             if let http = resp as? HTTPURLResponse, http.statusCode >= 300 {
-                NSLog("[control] \(path): HTTP \(http.statusCode)")
+                appLog("[control] \(path): HTTP \(http.statusCode)")
             }
         }.resume()
     }

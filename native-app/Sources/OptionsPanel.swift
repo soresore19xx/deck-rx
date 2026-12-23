@@ -15,6 +15,22 @@ final class OptionsPanel: NSView {
     /// reached at all. Scrolling costs nothing when everything already fits.
     private let scroll = NSScrollView()
     private let doc = NSView()
+    /// A hundredth of the rows' stretch: every row's height is a multiple of
+    /// this guide's. A pane taller than its rows used to stack them at the top
+    /// over an empty floor, beside a preset list that fills its column; now
+    /// the rows share the spare height and reach the bottom. Never under 100,
+    /// which is the rows' own size (a short pane scrolls, as before), and
+    /// never over `maxStretch`, past which the rows stop reading as a list.
+    private let unit = NSLayoutGuide()
+    private static let maxStretch: CGFloat = 1.4
+    /// What is still spare once the rows are at their tallest goes between the
+    /// groups, in equal parts, so the last group still ends at the foot of the
+    /// pane. This guide's height is one such part.
+    private let gapUnit = NSLayoutGuide()
+    private static let headerID = NSUserInterfaceItemIdentifier("optionsHeader")
+    /// Row heights tied to `unit`. Activated once the rows are in the stack:
+    /// a constraint to the guide needs a common ancestor to exist.
+    private var stretch: [NSLayoutConstraint] = []
     /// Width an overlay scroller occupies when it appears. A system dimension,
     /// so it is asked for rather than guessed, with a floor for the case where
     /// the style reports zero.
@@ -50,6 +66,11 @@ final class OptionsPanel: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
+        doc.addLayoutGuide(unit)
+        doc.addLayoutGuide(gapUnit)
+        // The stack must not be the one to give: with the default hugging it
+        // took the spare height itself and put it between its own views.
+        stack.setHuggingPriority(.init(750), for: .vertical)
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
@@ -84,7 +105,28 @@ final class OptionsPanel: NSView {
             stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor),
             // The document's height is the stack's: what makes it scrollable.
             stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: S(-10)),
+            unit.topAnchor.constraint(equalTo: doc.topAnchor),
+            unit.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            unit.widthAnchor.constraint(equalToConstant: 0),
+            unit.heightAnchor.constraint(greaterThanOrEqualToConstant: 100),
+            unit.heightAnchor.constraint(lessThanOrEqualToConstant: 100 * Self.maxStretch),
+            gapUnit.topAnchor.constraint(equalTo: doc.topAnchor),
+            gapUnit.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
+            gapUnit.widthAnchor.constraint(equalToConstant: 0),
+            gapUnit.heightAnchor.constraint(greaterThanOrEqualToConstant: 0),
         ])
+        // Fill the pane when the rows allow it; fall back to their own size.
+        // The order things give in is the order of these priorities: the rows
+        // grow first (100), the gaps between groups only after that (300).
+        // Under 500, the priority at which a window keeps its size: at 500 this
+        // constraint won that argument and shrank the window to fit the rows.
+        let fill = doc.heightAnchor.constraint(equalTo: scroll.contentView.heightAnchor)
+        fill.priority = .init(480)
+        let natural = unit.heightAnchor.constraint(equalToConstant: 100)
+        natural.priority = .init(100)
+        let noGap = gapUnit.heightAnchor.constraint(equalToConstant: 0)
+        noGap.priority = .init(300)
+        NSLayoutConstraint.activate([fill, natural, noGap])
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -182,6 +224,7 @@ final class OptionsPanel: NSView {
                          .foregroundColor: P.dim,
                          .kern: 1.4])
         let host = NSView()
+        host.identifier = Self.headerID
         host.translatesAutoresizingMaskIntoConstraints = false
         l.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(l)
@@ -258,6 +301,8 @@ final class OptionsPanel: NSView {
         let col = NSStackView(views: inner)
         col.orientation = .vertical
         col.spacing = 0
+        // As for the panel's own stack: the rows grow, not the space around them.
+        col.setHuggingPriority(.init(750), for: .vertical)
         col.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(col)
         for v in inner { v.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true }
@@ -299,8 +344,13 @@ final class OptionsPanel: NSView {
         let r = NSStackView(views: [t, NSView(), v])
         r.orientation = .horizontal
         r.spacing = S(8)
+        // Free to be taller than its text. At the default the row's wish to
+        // hug a line of type outranked the rows' share of the spare height,
+        // and all of it went to the gaps between the groups instead.
+        r.setHuggingPriority(.init(1), for: .vertical)
         r.translatesAutoresizingMaskIntoConstraints = false
-        r.heightAnchor.constraint(equalToConstant: S(prominent ? 28 : 23)).isActive = true
+        stretch.append(r.heightAnchor.constraint(equalTo: unit.heightAnchor,
+                                                 multiplier: S(prominent ? 28 : 23) / 100))
         // 0.55 was too tight for this one row: "Audio out" and "system
         // default" both truncated, which is the worst of both. 0.66 lets a long
         // value keep its shape while the name stays readable.
@@ -387,7 +437,8 @@ final class OptionsPanel: NSView {
         ])
         inner.orientation = .horizontal
         inner.spacing = S(8)
-        r.heightAnchor.constraint(equalToConstant: S(26)).isActive = true
+        inner.setHuggingPriority(.init(1), for: .vertical)
+        stretch.append(r.heightAnchor.constraint(equalTo: unit.heightAnchor, multiplier: S(26) / 100))
         if bandIndex % 2 == 1 {
             r.wantsLayer = true
             r.layer?.backgroundColor = P.band.cgColor
@@ -428,6 +479,8 @@ final class OptionsPanel: NSView {
 
     private func rebuild() {
         bandIndex = 0
+        NSLayoutConstraint.deactivate(stretch)
+        stretch.removeAll()
         for v in stack.arrangedSubviews { stack.removeArrangedSubview(v); v.removeFromSuperview() }
         rows.removeAll()
         fields.removeAll()
@@ -580,10 +633,19 @@ final class OptionsPanel: NSView {
                 views.append(row("EiBi schedule", "rx.updateEibi", .action("updateEibi")))
             }
         }
-        for v in views {
+        for (i, v) in views.enumerated() {
+            // A stretchable gap above every heading but the first.
+            if i > 0, v.identifier == Self.headerID {
+                let gap = NSView()
+                gap.translatesAutoresizingMaskIntoConstraints = false
+                stack.addArrangedSubview(gap)
+                gap.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                stretch.append(gap.heightAnchor.constraint(equalTo: gapUnit.heightAnchor))
+            }
             stack.addArrangedSubview(v)
             v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        NSLayoutConstraint.activate(stretch)
         updateValues()
     }
 

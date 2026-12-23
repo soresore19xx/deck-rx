@@ -113,7 +113,10 @@ build_variant() {
 </dict>
 </plist>
 PLIST
-  cp "$BIN" "$EXE" || { echo "ERROR: could not install executable"; return 1; }
+  # Onto a new file, then renamed over the old one. A plain cp rewrites the
+  # file a running copy of the app is executing from, and macOS kills that
+  # process the next time it pages code in: its signature no longer matches.
+  { cp "$BIN" "$EXE.new" && mv -f "$EXE.new" "$EXE"; } || { echo "ERROR: could not install executable"; return 1; }
   chmod +x "$EXE"
   # Clear the other variant's icon if an earlier build left one behind: two
   # .icns in Resources with the plist naming the stale one is a bundle that

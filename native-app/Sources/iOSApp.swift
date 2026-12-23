@@ -2132,7 +2132,8 @@ extension RadioViewController: UITableViewDataSource, UITableViewDelegate {
             if ip.row + 1 < items.count, case .station(let p) = items[ip.row + 1] {
                 unit.text = formatFreq(p.freq).1
             }
-            unit.font = xMono(UI.text(12)); unit.textColor = Pal.faint
+            // As large and as bright as the frequencies it belongs to.
+            unit.font = xMono(S(17), .medium); unit.textColor = Pal.text
             unit.translatesAutoresizingMaskIntoConstraints = false
             l.textColor = Self.bandColor(band)
             l.translatesAutoresizingMaskIntoConstraints = false

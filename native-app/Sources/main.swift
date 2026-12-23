@@ -222,7 +222,9 @@ final class PresetList: NSView {
         rule.wantsLayer = true
         rule.layer?.backgroundColor = c.withAlphaComponent(0.30).cgColor
         rule.translatesAutoresizingMaskIntoConstraints = false
-        let u = label(unit, mono(12), P.faint)
+        // As large and as bright as the frequencies it belongs to (user, 2026-12-23:
+        // small and faint here, it could not be read).
+        let u = label(unit, mono(17, .medium), P.text)
         u.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(divider); host.addSubview(l); host.addSubview(u); host.addSubview(rule)
         NSLayoutConstraint.activate([
@@ -1797,6 +1799,16 @@ final class VolumeBar: NSView {
 
     override var intrinsicContentSize: NSSize { NSSize(width: S(190), height: S(22)) }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self)
+        guard let window else { return }
+        for name in [NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(mainStateChanged), name: name, object: window)
+        }
+    }
+    @objc private func mainStateChanged() { needsDisplay = true }
+
     private func apply(_ event: NSEvent) {
         let x = convert(event.locationInWindow, from: nil).x
         onSet?(max(0, min(1, Double(x / max(1, bounds.width)))))
@@ -1821,7 +1833,10 @@ final class VolumeBar: NSView {
             // output still has a level, so the bar keeps its length and only
             // dims — "this is where it will come back to"; the MUTE key and
             // the percentage carry the warning colour.
-            ctx.setFillColor((muted ? P.blue.withAlphaComponent(0.45) : P.blue).cgColor)
+            // The same accent as the four sliders on the right edge, and grey
+            // with them while the window is behind another.
+            let fillColor = window?.isMainWindow == true ? NSColor.controlAccentColor : NSColor(white: 0.294, alpha: 1)
+            ctx.setFillColor((muted ? fillColor.withAlphaComponent(0.45) : fillColor).cgColor)
             ctx.fillPath()
         }
     }

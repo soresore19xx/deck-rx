@@ -119,7 +119,9 @@ final class RadioViewController: UIViewController {
     private let stereoBadge = BadgeLabel()
     private let stereoRed = XColor(red: 1.0, green: 0.25, blue: 0.25, alpha: 1)
     private let modeChip = UILabel()
-    private let bwLabel = UILabel()
+    /// The bandwidth, and the menu that changes it. The only place it is set.
+    private let bwButton = UIButton(type: .system)
+    private var bwMenuKey = ""
     // The left pane (PRESET bar and table) slides out and back on the switch
     // at the top left, as the Mac's does. Moved by position, not hidden.
     private let panePad = UIButton(type: .custom)
@@ -235,6 +237,7 @@ final class RadioViewController: UIViewController {
             }
         }
         UI.scale = UI.from(radio.config.uiScale)
+        freshViews()
         // The keyboard's height comes from the system's own notice of where it
         // will be. On iPadOS 27 (iPad Pro 12.9, 2026-10-23) keyboardLayoutGuide
         // stayed on the bottom edge (top 999) while the notice put the keyboard
@@ -391,11 +394,14 @@ final class RadioViewController: UIViewController {
         stationLabel.textColor = Pal.dim
         stationLabel.lineBreakMode = .byTruncatingTail
 
-        // The caption's size (2026-11-15): 13 against 11 on one line read as
-        // type that could not make up its mind.
-        bwLabel.font = xMono(S(11), .medium)
-        bwLabel.textColor = Pal.dim
-        bwLabel.setContentHuggingPriority(.required, for: .horizontal)
+        bwButton.titleLabel?.font = xMono(S(17), .medium)
+        bwButton.tintColor = Pal.text
+        bwButton.setTitleColor(Pal.text, for: .normal)
+        bwButton.setTitleColor(Pal.text, for: .disabled)
+        bwButton.showsMenuAsPrimaryAction = true
+        bwButton.setContentHuggingPriority(.required, for: .horizontal)
+        bwButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        bwMenuKey = ""
 
         // The step is a control, not a caption: it says what the keys beside it
         // are multiples of, and picking a different one is the only way to
@@ -494,7 +500,7 @@ final class RadioViewController: UIViewController {
         presetTable.backgroundColor = Pal.panel
         presetTable.separatorStyle = .none
         // A fallback only; heightForRowAt gives the two kinds of row their own.
-        presetTable.rowHeight = UI.L(28)
+        presetTable.rowHeight = S(28)
         presetTable.register(UITableViewCell.self, forCellReuseIdentifier: "p")
         presets = Receiver.presets()
 
@@ -536,7 +542,10 @@ final class RadioViewController: UIViewController {
         modeChip.font = xMono(S(17), .medium)
         modeChip.textColor = Pal.text
         modeChip.setContentHuggingPriority(.required, for: .horizontal)
-        let detail = row([modeChip, stereoBadge, caption("BW"), bwLabel])
+        // The caption at the value's own size, as the Mac has it.
+        let bwCaption = sLabel("BW")
+        bwCaption.font = xMono(S(17))
+        let detail = row([modeChip, stereoBadge, bwCaption, bwButton])
         detail.spacing = S(6)
         let tuned = UIStackView(arrangedSubviews: [stationLabel, freqView, detail])
         tuned.axis = .vertical
@@ -749,11 +758,11 @@ final class RadioViewController: UIViewController {
             // And they start on the same line as well.
             presetBar.topAnchor.constraint(equalTo: g.topAnchor, constant: S(8)),
             barLeading,
-            presetBar.widthAnchor.constraint(equalToConstant: UI.L(284) - paneW - paneGap),
+            presetBar.widthAnchor.constraint(equalToConstant: S(284) - paneW - paneGap),
             presetTable.topAnchor.constraint(equalTo: presetBar.bottomAnchor, constant: S(4)),
             tableLeading,
             presetTable.bottomAnchor.constraint(equalTo: g.bottomAnchor),
-            presetTable.widthAnchor.constraint(equalToConstant: UI.L(300)),
+            presetTable.widthAnchor.constraint(equalToConstant: S(300)),
 
             right.topAnchor.constraint(equalTo: g.topAnchor, constant: S(8)),
             right.leadingAnchor.constraint(equalTo: presetTable.trailingAnchor, constant: S(14)),
@@ -809,9 +818,9 @@ final class RadioViewController: UIViewController {
     @objc private func panePadTapped() {
         paneShown.toggle()
         let paneW = S(40), paneGap = S(6)
-        let out = -(UI.L(300) + S(8) + paneW + paneGap)
+        let out = -(S(300) + S(8) + paneW + paneGap)
         presetBarLeadingC?.constant = (paneShown ? 0 : out) + S(8) + paneW + paneGap
-        presetTableLeadingC?.constant = paneShown ? 0 : -UI.L(300)
+        presetTableLeadingC?.constant = paneShown ? 0 : -S(300)
         // Hidden, the column starts S(14) in and the switch ends at S(8) + its
         // width; the readout starts a gap past that.
         tunedStack?.directionalLayoutMargins = NSDirectionalEdgeInsets(
@@ -1106,6 +1115,31 @@ final class RadioViewController: UIViewController {
                      state: abs(v - step) < 0.001 ? .on : .off) { [weak self] _ in
                 self?.radio.setTuneStep(v)
                 self?.refresh()
+            }
+        })
+    }
+
+    /// The bandwidth menu, rebuilt when the mode or the width moves. A mode
+    /// with one width (NFM, DSB) shows the number and opens nothing.
+    private func syncBandwidthMenu() {
+        let now = radio.config.bandwidth(for: radio.mode)
+        let key = "\(radio.mode):\(now)"
+        guard key != bwMenuKey else { return }
+        bwMenuKey = key
+        let choices = Receiver.bandwidthChoices(mode: radio.mode)?.values ?? []
+        bwButton.setTitle(formatStep(now) + (choices.isEmpty ? "" : " ▾"), for: .normal)
+        bwButton.isEnabled = !choices.isEmpty
+        bwButton.menu = UIMenu(children: choices.map { hz in
+            UIAction(title: formatStep(Double(hz)), state: Double(hz) == now ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                switch self.radio.mode {
+                case 1:       self.radio.config.fmBandwidthHz = Double(hz)
+                case 2:       self.radio.config.amBandwidthHz = Double(hz)
+                case 4, 5, 6: self.radio.config.ssbBandwidthHz = Double(hz)
+                default:      return
+                }
+                self.radio.config.save()
+                self.refresh()
             }
         })
     }
@@ -1624,6 +1658,15 @@ final class RadioViewController: UIViewController {
         UI.scale = wanted
         view.subviews.forEach { $0.removeFromSuperview() }
         displaySliders.removeAll()
+        freshViews()
+        buildUI()
+        rebuildMarkers()
+    }
+
+    /// The views that take their sizes from the scale as they are made. Made
+    /// again at launch as well as on a change: the controller's own properties
+    /// come before the config is read, when the scale is still 1.
+    private func freshViews() {
         spectrum = SpectrumView(frame: .zero)
         freqView = FreqView(frame: .zero)
         sMeter = SignalMeter(frame: .zero)
@@ -1631,8 +1674,6 @@ final class RadioViewController: UIViewController {
         presetTable = UITableView(frame: .zero, style: .plain)
         ceilRail = VerticalSliderHost(caption: "MAX")
         floorRail = VerticalSliderHost(caption: "MIN")
-        buildUI()
-        rebuildMarkers()
     }
 
     @objc private func showOptions() {
@@ -1864,7 +1905,7 @@ final class RadioViewController: UIViewController {
         // frames, so their contents appeared to shift on each bar update.
         setText(stationLabel, StationLabel.lookup(freqHz: shownHz, region: region) ?? " ")
         syncStepMenu()
-        setText(bwLabel, formatStep(radio.config.bandwidth(for: radio.mode)))
+        syncBandwidthMenu()
         // The same mapping the Mac window uses, so a reading means the same
         // thing on both: -100..-10 dBFS, and 0..60 dB of signal to noise.
         let live = radio.isConnected
@@ -1950,17 +1991,16 @@ final class RadioViewController: UIViewController {
                 gapAtDrop = radio.maxPacketGapMs
                 lastDrops = drops
             }
-            // Always shown, 0 included: hidden at 0, "no drops" and "the item
-            // is gone" looked the same (2026-10-25).
+            // Only once there has been one: a line of zeros is a readout for
+            // whoever wrote the receiver, not for whoever is listening to it.
             let tail = drops > 0
-                ? String(format: "  drops %d (gap was %.0fms)  gap %.0fms",
-                         drops, gapAtDrop, radio.maxPacketGapMs)
-                : String(format: "  drops 0  gap %.0fms", radio.maxPacketGapMs)
+                ? String(format: "  drops %d (gap was %.0f ms)", drops, gapAtDrop)
+                : ""
             // Which receiver, first: with two SpyServers on one host the
             // address alone does not say whether this is the HF+ or the V4.
-            setText(statusLabel, String(format: "connected  %@  %@  RSSI %.0f dBFS  SNR %.0f dB  %.0f kHz audio%@",
+            setText(statusLabel, String(format: "connected  %@  %@  RSSI %.0f dBFS  SNR %.0f dB%@",
                                       radio.deviceLabel, modeName(radio.mode), radio.rssiDbfs, radio.snrDb,
-                                      radio.audioRate / 1000, tail))
+                                      tail))
         } else {
             statusLabel.textColor = Pal.faint
             setText(statusLabel, "not connected")
@@ -2085,76 +2125,64 @@ extension RadioViewController: UITableViewDataSource, UITableViewDelegate {
         case .head(let band):
             let l = UILabel()
             l.text = band
-            l.font = xMono(UI.L(19), .bold)
+            l.font = xMono(S(19), .bold)
+            // The unit is here, once, rather than on every row: it is the same
+            // for the whole group, and its column came out of the names.
+            let unit = UILabel()
+            if ip.row + 1 < items.count, case .station(let p) = items[ip.row + 1] {
+                unit.text = formatFreq(p.freq).1
+            }
+            unit.font = xMono(UI.text(12)); unit.textColor = Pal.faint
+            unit.translatesAutoresizingMaskIntoConstraints = false
             l.textColor = Self.bandColor(band)
             l.translatesAutoresizingMaskIntoConstraints = false
             let rule = UIView()
             rule.backgroundColor = Self.bandColor(band).withAlphaComponent(0.55)
             rule.translatesAutoresizingMaskIntoConstraints = false
             cell.contentView.addSubview(rule); cell.contentView.addSubview(l)
+            cell.contentView.addSubview(unit)
             NSLayoutConstraint.activate([
                 rule.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
                 rule.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
                 rule.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 4),
                 rule.heightAnchor.constraint(equalToConstant: 2),
-                l.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: UI.L(8)),
+                l.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: S(8)),
                 l.topAnchor.constraint(equalTo: rule.bottomAnchor, constant: 2),
+                unit.leadingAnchor.constraint(equalTo: l.trailingAnchor, constant: S(6)),
+                unit.firstBaselineAnchor.constraint(equalTo: l.firstBaselineAnchor),
             ])
             cell.contentView.backgroundColor = .clear
             cell.selectionStyle = .none
         case .station(let p):
-            let (num, unit) = formatFreq(p.freq)
-            let f = UILabel(); f.text = num; f.font = xMono(UI.L(17), .light); f.textColor = Pal.text
-            // The unit reads as part of the number, so it is set as part of it:
-            // same face, same size, same colour, and close enough to belong to
-            // it. Small and grey, it read as an annotation on the row instead.
-            let u = UILabel(); u.text = unit; u.font = xMono(UI.L(17), .light); u.textColor = Pal.text
+            let f = UILabel(); f.text = formatFreq(p.freq).0; f.font = xMono(S(17), .light); f.textColor = Pal.text
             // Proportional, alone in the row: a name is words, and fixed pitch
             // buys nothing for words while costing them a third of their width.
             // The frequency beside it stays monospaced, which is what keeps the
             // digits from shuffling as the list scrolls past.
-            let n = UILabel(); n.text = p.name; n.font = .systemFont(ofSize: UI.L(13))
+            //
+            // A name too long for one line takes a second instead of ending in
+            // "…": what was cut off was the part that told two stations apart.
+            let n = UILabel(); n.text = p.name; n.font = Self.nameFont
             n.textColor = Pal.dim
-            let m = UILabel(); m.text = modeName(p.mode); m.font = xMono(UI.L(11)); m.textColor = Pal.faint
+            n.numberOfLines = 2
             n.lineBreakMode = .byTruncatingTail
-            // The mode is two or three characters and it is the row's answer to
-            // "can this receiver even hear it": it does not give up its width to
-            // a long name. The name does — that is what truncating is for — so
-            // it resists compression least of the four.
+            // Named only when it is not what the band is normally heard in.
+            let m = UILabel(); m.text = rowMode(p); m.font = Self.rowModeFont; m.textColor = Pal.faint
+            f.setContentCompressionResistancePriority(.required, for: .horizontal)
             m.setContentCompressionResistancePriority(.required, for: .horizontal)
             m.setContentHuggingPriority(.required, for: .horizontal)
             n.setContentCompressionResistancePriority(.init(249), for: .horizontal)
-            // Neither half of the reading gives up any of its width.
-            for v in [f, u] {
-                v.setContentHuggingPriority(.required, for: .horizontal)
-                v.setContentCompressionResistancePriority(.required, for: .horizontal)
-            }
-            for v in [f, u, n, m] {
+            for v in [f, n, m] {
                 v.translatesAutoresizingMaskIntoConstraints = false
                 cell.contentView.addSubview(v)
             }
-            // The unit is a column, not a follower. Tight against the number
-            // it would be ragged down the list — the digit count changes from
-            // row to row and the eye reads that as a wobble, which is worse
-            // than the air a short reading leaves behind. Everything after it
-            // lines up for free, the unit being three characters either way.
-            //
-            // Given up only for a reading too wide to leave room: "100.10"
-            // takes the column's whole width, and pushing is better than
-            // overlapping.
-            let unitColumn = u.leadingAnchor.constraint(
-                equalTo: cell.contentView.leadingAnchor, constant: UI.L(72))
-            unitColumn.priority = UILayoutPriority(999)
             NSLayoutConstraint.activate([
-                f.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: UI.L(8)),
+                f.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: S(8)),
                 f.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
-                unitColumn,
-                u.leadingAnchor.constraint(greaterThanOrEqualTo: f.trailingAnchor, constant: UI.L(2)),
-                u.firstBaselineAnchor.constraint(equalTo: f.firstBaselineAnchor),
-                n.leadingAnchor.constraint(equalTo: u.trailingAnchor, constant: UI.L(6)),
-                n.trailingAnchor.constraint(lessThanOrEqualTo: m.leadingAnchor, constant: -UI.L(4)),
+                n.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.nameX),
+                n.trailingAnchor.constraint(lessThanOrEqualTo: m.leadingAnchor, constant: -S(4)),
                 n.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
-                m.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -UI.L(8)),
+                m.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -S(8)),
                 m.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
             ])
             cell.selectionStyle = .default
@@ -2163,13 +2191,28 @@ extension RadioViewController: UITableViewDataSource, UITableViewDelegate {
         return cell
     }
 
-    /// A station is one line of text and needs the height of one. The band
-    /// headings carry a rule above a 19-point name and do not fit in that, so
-    /// they are measured separately rather than everything being sized for the
-    /// tallest thing in the list.
+    private static var nameFont: UIFont { .systemFont(ofSize: UI.text(13)) }
+    private static var rowModeFont: UIFont { xMono(UI.text(11)) }
+    /// Where the names start: past the widest frequency ("100.10") at the
+    /// list's own type.
+    private static var nameX: CGFloat {
+        S(8) + ceil(("100.10" as NSString).size(withAttributes: [.font: xMono(S(17), .light)]).width) + S(8)
+    }
+    private func rowMode(_ p: Receiver.Preset) -> String {
+        p.mode == Receiver.usualMode(Receiver.bandName(ofHz: p.freq)) ? "" : modeName(p.mode)
+    }
+
+    /// A station is one line of text and needs the height of one, or two where
+    /// its name does not fit in one. The band headings carry a rule above a
+    /// 19-point name and are measured separately.
     func tableView(_ t: UITableView, heightForRowAt ip: IndexPath) -> CGFloat {
-        if case .head = items[ip.row] { return UI.L(32) }
-        return UI.L(26)
+        guard case .station(let p) = items[ip.row] else { return S(32) }
+        let mode = rowMode(p) as NSString
+        let modeW = mode.length == 0 ? 0 : ceil(mode.size(withAttributes: [.font: Self.rowModeFont]).width)
+        let room = S(300) - Self.nameX - S(4) - modeW - S(8)
+        let one = ceil(Self.nameFont.lineHeight)
+        let wanted = ceil((p.name as NSString).size(withAttributes: [.font: Self.nameFont]).width)
+        return max(S(27), (wanted > room ? one * 2 : one) + S(8))
     }
 
     /// Only stations can be deleted; the band headings are not rows anyone put
@@ -2224,7 +2267,7 @@ extension RadioViewController: UITableViewDataSource, UITableViewDelegate {
 /// A label with room around its text, so a border drawn on it reads as a badge
 /// rather than as a box clamped to the glyphs.
 final class BadgeLabel: UILabel {
-    private let pad = UIEdgeInsets(top: S(3), left: S(8), bottom: S(3), right: S(8))
+    private var pad: UIEdgeInsets { UIEdgeInsets(top: S(3), left: S(8), bottom: S(3), right: S(8)) }
     /// When set, the width is this text's, so swapping STEREO for the shorter
     /// MONO does not shuffle the row beside it.
     var sizingText: String?
@@ -2340,8 +2383,6 @@ final class OptionsViewController: UITableViewController {
         switch r.mode {
         case 0, 1:
             demod = Section(name: "FM OPTIONS", rows: [
-                Row(title: "Bandwidth", kind: .list(values: [90_000, 100_000, 110_000, 150_000, 200_000, 250_000],
-                    unit: "kHz", get: { r.config.fmBandwidthHz }, set: { r.config.fmBandwidthHz = $0 })),
                 Row(title: "De-emphasis", kind: .text(options: ["off", "50us", "75us"],
                     get: { r.config.fmDeemphasis }, set: { r.config.fmDeemphasis = $0 })),
                 Row(title: "IFNR", kind: .bool(get: { r.config.fmIfnr }, set: { r.config.fmIfnr = $0 })),
@@ -2350,8 +2391,6 @@ final class OptionsViewController: UITableViewController {
             ])
         case 2:
             demod = Section(name: "AM OPTIONS", rows: [
-                Row(title: "Bandwidth", kind: .list(values: [4_000, 6_000, 9_000, 12_000],
-                    unit: "kHz", get: { r.config.amBandwidthHz }, set: { r.config.amBandwidthHz = $0 })),
                 Row(title: "Sync detect", kind: .bool(get: { r.config.amSync }, set: { r.config.amSync = $0 })),
                 Row(title: "Auto notch", kind: .bool(get: { r.config.amAutoNotch }, set: { r.config.amAutoNotch = $0 })),
                 Row(title: "Noise reduction", kind: .bool(get: { r.config.amNr }, set: { r.config.amNr = $0 })),
@@ -2365,8 +2404,6 @@ final class OptionsViewController: UITableViewController {
             ])
         default:
             demod = Section(name: "SSB / CW OPTIONS", rows: [
-                Row(title: "Bandwidth", kind: .list(values: [500, 1_000, 1_800, 2_400, 3_000], unit: "Hz",
-                    get: { r.config.ssbBandwidthHz }, set: { r.config.ssbBandwidthHz = $0 })),
                 Row(title: "BFO pitch", kind: .list(values: [400, 500, 600, 700, 800, 1_000], unit: "Hz",
                     get: { r.config.cwBfoHz }, set: { r.config.cwBfoHz = $0 })),
                 // USB / LSB only: CW's signal is itself a steady tone.
@@ -2515,8 +2552,8 @@ final class OptionsViewController: UITableViewController {
         let row = sections[ip.section].rows[ip.row]
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         cell.textLabel?.text = row.title
-        cell.textLabel?.font = xMono(15)
-        cell.detailTextLabel?.font = xMono(15, .medium)
+        cell.textLabel?.font = xMono(UI.text(15))
+        cell.detailTextLabel?.font = xMono(UI.text(15), .medium)
         cell.backgroundColor = Pal.panel
         cell.textLabel?.textColor = Pal.dim
         switch row.kind {
@@ -2578,7 +2615,7 @@ final class OptionsViewController: UITableViewController {
         cfg.imagePadding = 6
         cfg.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 11)
         var title = AttributedString(selected.map { titles[$0] } ?? fallback)
-        title.font = xMono(15, .medium)
+        title.font = xMono(UI.text(15), .medium)
         title.foregroundColor = Pal.text
         cfg.attributedTitle = title
         b.configuration = cfg

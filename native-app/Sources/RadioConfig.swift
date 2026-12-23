@@ -443,7 +443,12 @@ struct RadioConfig: Codable, Equatable {
     /// 0 NFM and 1 WFM are the FM family; 3 DSB rides the NFM path, as it
     /// does in the plugin.
     func bandwidth(for mode: Int) -> Double {
-        mode == 1 ? fmBandwidthHz : mode == 0 || mode == 3 ? nfmBandwidthHz : amBandwidthHz
+        switch mode {
+        case 1:       return fmBandwidthHz
+        case 0, 3:    return nfmBandwidthHz
+        case 4, 5, 6: return ssbBandwidthHz   // USB CW LSB, as statusFeed.ts has it
+        default:      return amBandwidthHz
+        }
     }
 
 

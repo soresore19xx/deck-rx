@@ -135,7 +135,9 @@ final class SpectrumView: XView {
     /// Left gutter for the dB scale, and the strip under the trace that carries
     /// the frequency scale. Both the trace and the waterfall start after the
     /// gutter so the two line up column for column.
-    private let gutter: CGFloat = 62
+    private let gutter: CGFloat = S(62)
+    /// The scales' type. Not under 9: smaller than that it cannot be read.
+    private static var axisSize: CGFloat { max(9, S(13)) }
 
     /// The window the last draw put on screen, so a touch can be turned back
     /// into a frequency. Recorded rather than recomputed: the mapping depends
@@ -236,7 +238,7 @@ final class SpectrumView: XView {
     /// issued on the press is the whole gesture.
     private static let dragSlop: CGFloat = 5
 #endif
-    private let axisStrip: CGFloat = 24
+    private let axisStrip: CGFloat = S(24)
 
     /// Where the receiver is and how wide its IQ window is, from the status
     /// feed rather than from a frame. Before the first frame arrives these are
@@ -558,9 +560,9 @@ final class SpectrumView: XView {
         let text = axisFreq(hz)
         // Flipped to the left of the line near the right edge, so the reading
         // never runs off the panel it belongs to.
-        let wide = CGFloat(text.count) * 8 + 8
+        let wide = CGFloat(text.count) * S(8) + S(8)
         let tx = x + wide > bounds.width ? x - wide : x + 5
-        axisLabel(text, at: CGPoint(x: tx, y: fallTop + 4),
+        axisLabel(text, at: CGPoint(x: tx, y: fallTop + S(4)),
                   color: XColor(white: 0.95, alpha: 0.95))
     }
 
@@ -609,7 +611,7 @@ final class SpectrumView: XView {
         return f
     }
 
-    private func axisLabel(_ text: String, at p: CGPoint, size: CGFloat = 13,
+    private func axisLabel(_ text: String, at p: CGPoint, size: CGFloat = axisSize,
                            color: XColor = XColor(white: 0.68, alpha: 1)) {
         NSAttributedString(string: text, attributes: [
             .font: Self.mono(size, .regular),
@@ -830,7 +832,7 @@ final class SpectrumView: XView {
         // side over the same 912 kHz SDR++ ruled 50 kHz (18 lines) where this
         // ruled 80 kHz (11), and the minors were too dark to be seen at all.
         let labelW = NSAttributedString(string: "000.000",
-                                        attributes: [.font: Self.mono(13, .regular)]).size().width
+                                        attributes: [.font: Self.mono(Self.axisSize, .regular)]).size().width
         let maxHSteps = max(1, Int(plotW / (labelW + 10)))
         let step = Self.bestStep(span, maxHSteps)
         // iPad: a line at every half step, labelled every other one. The plot
@@ -870,10 +872,10 @@ final class SpectrumView: XView {
         var lastRight = -CGFloat.infinity
         for (text, px) in labels {
             let w = NSAttributedString(string: text,
-                                       attributes: [.font: Self.mono(13, .regular)]).size().width
+                                       attributes: [.font: Self.mono(Self.axisSize, .regular)]).size().width
             let tx = min(max(px - w / 2, plotX + 2), plotX + plotW - w - 2)
             if tx < lastRight + 4 { continue }
-            axisLabel(text, at: CGPoint(x: tx, y: specH + 4))
+            axisLabel(text, at: CGPoint(x: tx, y: specH + S(4)))
             lastRight = tx + w
         }
     }
@@ -912,8 +914,8 @@ final class SpectrumView: XView {
             let px = x(forHz: m.freq)
             let text = m.name as NSString
             let size = text.size(withAttributes: attrs)
-            let boxX = px - size.width / 2 - 5
-            let boxW = size.width + 10
+            let boxX = px - size.width / 2 - S(5)
+            let boxW = size.width + S(5) * 2
             let boxH = size.height + 4
             // First row this label fits on. When every row is still
             // occupied at this x the label is dropped rather than drawn
@@ -930,7 +932,7 @@ final class SpectrumView: XView {
 
             ctx.setFillColor(XColor(red: 0.949, green: 0.808, blue: 0.349, alpha: 0.92).cgColor)
             ctx.fill(CGRect(x: boxX, y: y, width: boxW, height: boxH))
-            text.draw(at: CGPoint(x: boxX + 5, y: y + 2), withAttributes: attrs)
+            text.draw(at: CGPoint(x: boxX + S(5), y: y + 2), withAttributes: attrs)
         }
     }
 
@@ -998,10 +1000,10 @@ final class SpectrumView: XView {
         // only part of the rail that is always free.
         ctx.setStrokeColor(XColor(white: 0.34, alpha: 1).cgColor)
         ctx.setLineWidth(1)
-        let gripW: CGFloat = 18
+        let gripW: CGFloat = S(18)
         let gripX = ((gutter - gripW) / 2).rounded()
         for k in -1...1 {
-            let y = (specH + axisStrip / 2).rounded() + CGFloat(k) * 4 + 0.5
+            let y = (specH + axisStrip / 2).rounded() + CGFloat(k) * S(4) + 0.5
             ctx.move(to: CGPoint(x: gripX, y: y))
             ctx.addLine(to: CGPoint(x: gripX + gripW, y: y))
         }
@@ -1023,7 +1025,7 @@ final class SpectrumView: XView {
         // narrowing the window refines the scale. It was a fixed 10 dB until
         // 2026-10-06. Lines from floor(max / step) * step down, above MIN.
         let labelH = NSAttributedString(string: "000.000",
-                                        attributes: [.font: Self.mono(13, .regular)]).size().height
+                                        attributes: [.font: Self.mono(Self.axisSize, .regular)]).size().height
         let maxVSteps = max(1, Int(specH / max(1, labelH)))
         let dbStep = Self.bestStep(Double(dbCeil - dbFloor), maxVSteps)
         var db = (Double(dbCeil) / dbStep).rounded(.down) * dbStep
@@ -1036,7 +1038,7 @@ final class SpectrumView: XView {
         }
         // Before the labels, for the reason given in drawFrequencyScale.
         ctx.strokePath()
-        for (text, y) in dbLabels { axisLabel(text, at: CGPoint(x: 8, y: y - 9)) }
+        for (text, y) in dbLabels { axisLabel(text, at: CGPoint(x: S(8), y: y - S(9))) }
 
         // The window on screen, from a frame when there is one and from the
         // status feed when there is not. Deriving it in both states is what
@@ -1078,7 +1080,7 @@ final class SpectrumView: XView {
                 ? CGPoint(x: plotX + 10, y: fallTop + 14)
                 : CGPoint(x: plotX + 8, y: 8)
             axisLabel(bins.isEmpty ? "waiting for the receiver" : "feed stalled",
-                      at: noticeAt, size: 15,
+                      at: noticeAt, size: max(9, S(15)),
                       color: XColor(white: 0.66, alpha: 1))
             if bins.isEmpty, span > 0 {
                 // The receiver's frequency and IQ width are known before any

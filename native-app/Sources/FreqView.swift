@@ -31,7 +31,7 @@ final class FreqView: XView {
     private var hoverUp = true
 
     private let digitFont = xMono(72, .bold)
-    private let unitFont = xMono(26, .medium)
+    private let unitFont = xMono(S(26), .medium)
 
     // Top-down, which UIKit does natively and AppKit has to be told.
     #if !canImport(UIKit)
@@ -122,7 +122,7 @@ final class FreqView: XView {
     private var DW: CGFloat { DH * 0.56 }
     private var T: CGFloat { max(3, DH * 0.10) }
     private var DOT: CGFloat { T * 1.6 }
-    private let CG: CGFloat = 3
+    private let CG: CGFloat = S(3)
 
     private static let segs: [Character: String] = [
         "0": "abcdef", "1": "bc", "2": "abdeg", "3": "abcdg", "4": "bcfg",
@@ -176,7 +176,7 @@ final class FreqView: XView {
         var cx: CGFloat = 0
         for c in text { cx += ((c == ".") ? DOT : DW) + CG }
         let unitW: CGFloat = (Self.unit as NSString).size(withAttributes: [.font: unitFont]).width
-        return cx + 12 + unitW + 8
+        return cx + S(12) + unitW + S(8)
     }
 
     override var intrinsicContentSize: CGSize {
@@ -314,7 +314,7 @@ final class FreqView: XView {
             }
         }
 
-        let endX = (list.last.map { $0.x + $0.w } ?? 0) + 12
+        let endX = (list.last.map { $0.x + $0.w } ?? 0) + S(12)
         (Self.unit as NSString).draw(at: CGPoint(x: endX, y: oy + DH - unitFont.pointSize * 1.15),
                                 withAttributes: [.font: unitFont,
                                                  .foregroundColor: XColor(white: 0.72, alpha: 1)])

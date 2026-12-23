@@ -35,6 +35,11 @@ func mono(_ size: CGFloat, _ w: NSFont.Weight = .regular) -> NSFont {
     // smaller number on screen is worth nothing.
     NSFont.monospacedSystemFont(ofSize: max(9, (size * UI.scale).rounded()), weight: w)
 }
+/// AppKit draws its own controls at fixed sizes; these are the ones nearest the
+/// three display scales.
+func controlSizeForScale() -> NSControl.ControlSize {
+    UI.scale < 0.8 ? .mini : UI.scale < 1 ? .small : .regular
+}
 func label(_ text: String, _ font: NSFont, _ color: NSColor) -> NSTextField {
     let f = NSTextField(labelWithString: text)
     f.font = font; f.textColor = color; f.backgroundColor = .clear; f.isBezeled = false
@@ -42,8 +47,8 @@ func label(_ text: String, _ font: NSFont, _ color: NSColor) -> NSTextField {
 }
 /// A value that is also its own menu: click it and pick. BW and STEP under
 /// the readout are these, so the two settings that describe the tuned channel
-/// are changed in the one place that shows them — STEP used to be in the
-/// toolbar and BW in the options pane on the far side (user, 2026-11-15).
+/// are changed in the one place that shows them, and nowhere else: the second
+/// STEP in the toolbar and the second BW in the options pane are gone.
 final class PickLabel: NSTextField {
     /// The choices at the moment of the click: title, whether it is the one in
     /// force, and what picking it does. Empty: nothing to pick, no menu.
@@ -187,7 +192,10 @@ final class PresetList: NSView {
     /// Heading for a band group: the name, and a rule in the band's colour
     /// running to the edge so the group reads as a block rather than as one
     /// more row that happens to be small.
-    private func groupHeader(_ band: String) -> NSView {
+    ///
+    /// The unit is here, once, rather than on every row: it is the same for the
+    /// whole group, and the width it took came out of the station names.
+    private func groupHeader(_ band: String, unit: String) -> NSView {
         let host = NSView()
         host.translatesAutoresizingMaskIntoConstraints = false
         let c = Self.bandColor(band)
@@ -214,7 +222,9 @@ final class PresetList: NSView {
         rule.wantsLayer = true
         rule.layer?.backgroundColor = c.withAlphaComponent(0.30).cgColor
         rule.translatesAutoresizingMaskIntoConstraints = false
-        host.addSubview(divider); host.addSubview(l); host.addSubview(rule)
+        let u = label(unit, mono(12), P.faint)
+        u.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(divider); host.addSubview(l); host.addSubview(u); host.addSubview(rule)
         NSLayoutConstraint.activate([
             host.heightAnchor.constraint(equalToConstant: S(42)),
             divider.leadingAnchor.constraint(equalTo: host.leadingAnchor),
@@ -223,7 +233,9 @@ final class PresetList: NSView {
             divider.heightAnchor.constraint(equalToConstant: 2),
             l.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: S(10)),
             l.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: S(5)),
-            rule.leadingAnchor.constraint(equalTo: l.trailingAnchor, constant: S(8)),
+            u.leadingAnchor.constraint(equalTo: l.trailingAnchor, constant: S(6)),
+            u.firstBaselineAnchor.constraint(equalTo: l.firstBaselineAnchor),
+            rule.leadingAnchor.constraint(equalTo: u.trailingAnchor, constant: S(8)),
             rule.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: S(-20)),
             rule.centerYAnchor.constraint(equalTo: l.centerYAnchor),
             rule.heightAnchor.constraint(equalToConstant: 1),
@@ -240,7 +252,7 @@ final class PresetList: NSView {
             let b = Receiver.bandName(ofHz: p.freq)
             if b != band {
                 band = b
-                let h = groupHeader(b)
+                let h = groupHeader(b, unit: formatFreq(p.freq).1)
                 stack.addArrangedSubview(h)
                 NSLayoutConstraint.activate([
                     h.leadingAnchor.constraint(equalTo: stack.leadingAnchor),
@@ -249,39 +261,44 @@ final class PresetList: NSView {
             }
             let row = NSView()
             row.translatesAutoresizingMaskIntoConstraints = false
-            let (num, unit) = formatFreq(p.freq)
+            let num = formatFreq(p.freq).0
             // Sized against the options panel across the window: 21/18 beside
             // a 13 pt panel read as two unrelated designs. The frequency stays
             // the largest thing in the list, by less.
             let f = label(num, mono(17, .light), P.text)
-            let u = label(unit, mono(11), P.faint)
-            let n = label(p.name, mono(13), P.dim)
-            let m = label(modeName(p.mode), mono(11), P.faint)
-            n.lineBreakMode = .byTruncatingTail
+            // A name too long for one line takes a second instead of ending in
+            // "…": what was cut off was the part that told two stations apart.
+            let n = NSTextField(wrappingLabelWithString: p.name)
+            n.font = mono(13); n.textColor = P.dim; n.isSelectable = false
+            n.maximumNumberOfLines = 2
+            n.cell?.truncatesLastVisibleLine = true
+            n.preferredMaxLayoutWidth = S(Self.nameWidth)
+            n.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            n.toolTip = p.name
+            let m = label(p.mode == Receiver.usualMode(b) ? "" : modeName(p.mode), mono(11), P.faint)
+            m.setContentHuggingPriority(.required, for: .horizontal)
             // Selection marker: a solid accent bar down the leading edge. A
             // background tint alone was nearly invisible against the panel.
             let bar = NSView()
             bar.wantsLayer = true
             bar.translatesAutoresizingMaskIntoConstraints = false
             row.addSubview(bar)
-            for v in [f, u, n, m] { v.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(v) }
+            for v in [f, n, m] { v.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(v) }
             NSLayoutConstraint.activate([
                 // Every one of these was a fixed constant, so the list kept its
                 // full row height and column widths at any scale while the
                 // panel around it shrank.
-                row.heightAnchor.constraint(equalToConstant: S(29)),
+                row.heightAnchor.constraint(greaterThanOrEqualToConstant: S(29)),
+                row.heightAnchor.constraint(greaterThanOrEqualTo: n.heightAnchor, constant: S(8)),
                 bar.leadingAnchor.constraint(equalTo: row.leadingAnchor),
                 bar.topAnchor.constraint(equalTo: row.topAnchor),
                 bar.bottomAnchor.constraint(equalTo: row.bottomAnchor),
                 bar.widthAnchor.constraint(equalToConstant: S(4)),
                 f.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: S(10)),
-                f.widthAnchor.constraint(equalToConstant: S(78)),
+                f.widthAnchor.constraint(equalToConstant: S(62)),
                 f.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                u.leadingAnchor.constraint(equalTo: f.trailingAnchor, constant: 1),
-                u.widthAnchor.constraint(equalToConstant: S(26)),
-                u.firstBaselineAnchor.constraint(equalTo: f.firstBaselineAnchor),
-                n.leadingAnchor.constraint(equalTo: u.trailingAnchor, constant: S(8)),
-                n.trailingAnchor.constraint(lessThanOrEqualTo: m.leadingAnchor, constant: S(-6)),
+                n.leadingAnchor.constraint(equalTo: f.trailingAnchor, constant: S(8)),
+                n.trailingAnchor.constraint(lessThanOrEqualTo: m.leadingAnchor),
                 n.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 // -24, not -10: the vertical scroller overlays the row's
                 // trailing edge and would clip the mode column to "A" / "WF".
@@ -301,6 +318,11 @@ final class PresetList: NSView {
     /// Highlight whichever row the receiver is actually on. Frequency is the
     /// identity here: the plugin may have been retuned by a dial or a knob.
     private var lastMarked: Double = -1
+
+    /// The pane, and what is left of it for a name after the frequency column
+    /// and the scroller.
+    static let paneWidth: CGFloat = 332
+    private static let nameWidth: CGFloat = paneWidth - 10 - 62 - 8 - 20
 
     /// Alternating row tint. A dense list of numbers is hard to track across
     /// horizontally — the eye loses the line between a frequency and its
@@ -349,8 +371,10 @@ final class MainView: NSView {
     let presetList = PresetList(frame: .zero)
     let options = OptionsPanel(frame: .zero)
 
-    private let clockJST = label("—", mono(22), P.text)
-    private let clockUTC = label("—", mono(22), P.dim)
+    // The size of everything else in the bar: at 22 the clocks were the largest
+    // text up there, ahead of the station and the readout under them.
+    private let clockJST = label("—", mono(17), P.text)
+    private let clockUTC = label("—", mono(17), P.dim)
     // The top bar reads as tag / value pairs, as JST and UTC always have: a
     // faint tag names what the brighter value after it is. It used to open
     // with a "deck" wordmark and a 6 pt dot with no word to say the dot was the
@@ -374,18 +398,8 @@ final class MainView: NSView {
     /// In Solo it is also the STEREO / MONO switch while on WFM (`onClick`).
     lazy var stereoBadge = BadgeView(text: "STEREO", font: mono(17, .black), color: stereoRed)
     private let stereoRed = NSColor(red: 1.0, green: 0.25, blue: 0.25, alpha: 1)
-    private let bwLabel = pickLabel("—", mono(14), P.dim)
-    private let stepLabel = pickLabel("—", mono(14), P.dim)
-    /// The bandwidths a mode offers and the option that sets them — the same
-    /// lists the options pane shows. nil: the mode has no bandwidth setting.
-    static func bandwidthChoices(mode: Int) -> (key: String, values: [Int])? {
-        switch mode {
-        case 1:       return ("fm.bandwidth", [90_000, 100_000, 110_000, 150_000, 200_000, 250_000])
-        case 2:       return ("am.bandwidth", [4_000, 6_000, 9_000, 12_000])
-        case 4, 5, 6: return ("ssb.bandwidth", [500, 1_000, 1_800, 2_400, 3_000])
-        default:      return nil
-        }
-    }
+    private let bwLabel = pickLabel("—", mono(17), P.text)
+    private let stepLabel = pickLabel("—", mono(17), P.text)
 
     private let sBar = SignalMeter(); private let sNum = label("—", mono(21), P.text)
     private let nBar = SignalMeter(); private let nNum = label("—", mono(21), P.text)
@@ -432,7 +446,6 @@ final class MainView: NSView {
     private var mutePad: TogglePad!
     private var powerPad: TogglePad!
     private var holdPad: TogglePad!
-    private let stepPop = NSPopUpButton()
     /// Spectrum source: the plugin's socket, or the app's own SpyServer
     /// connection. Both exist while the standalone port is in progress —
     /// switching between them on one screen is how parity gets checked.
@@ -544,7 +557,7 @@ final class MainView: NSView {
 #endif
         let topRow = NSStackView(views: topViews)
         topRow.orientation = .horizontal
-        topRow.spacing = 8
+        topRow.spacing = S(8)
         topRow.alignment = .centerY
         // Let the status text give way when the window is narrowed. Every label
         // here defends its full width by default, and their sum became the
@@ -595,18 +608,19 @@ final class MainView: NSView {
         // switch would be a light that does nothing on the front-end.
         let freqRow = NSStackView(views: [freqView, modeChip, stereoBadge])
 #endif
-        freqRow.orientation = .horizontal; freqRow.alignment = .centerY; freqRow.spacing = 10
+        freqRow.orientation = .horizontal; freqRow.alignment = .centerY; freqRow.spacing = S(10)
         let meters = NSStackView(views: [meterRow("S", sBar, sNum), meterRow("N", nBar, nNum)])
-        meters.orientation = .vertical; meters.spacing = 6; meters.alignment = .leading
+        meters.orientation = .vertical; meters.spacing = S(6); meters.alignment = .leading
         let detail = NSStackView(views: [
-            label("BW", mono(14), P.faint), bwLabel,
-            label("STEP", mono(14), P.faint), stepLabel,
+            label("BW", mono(17), P.faint), bwLabel,
+            label("STEP", mono(17), P.faint), stepLabel,
         ])
-        detail.orientation = .horizontal; detail.spacing = 6; detail.alignment = .firstBaseline
+        detail.orientation = .horizontal; detail.spacing = S(6); detail.alignment = .firstBaseline
+        detail.setCustomSpacing(S(18), after: bwLabel)
         bwLabel.toolTip = "Click to change the bandwidth"
         stepLabel.toolTip = "Click to change the tuning step"
         bwLabel.choices = { [weak self] in
-            guard let self, let c = Self.bandwidthChoices(mode: self.currentMode) else { return [] }
+            guard let self, let c = Receiver.bandwidthChoices(mode: self.currentMode) else { return [] }
             let now = Int(self.currentBandwidthHz)
             return c.values.map { hz in
                 (formatStep(Double(hz)), hz == now, {
@@ -627,19 +641,19 @@ final class MainView: NSView {
             }
         }
         let left = NSStackView(views: [stationLabel, freqRow, detail])
-        left.orientation = .vertical; left.alignment = .leading; left.spacing = 4
+        left.orientation = .vertical; left.alignment = .leading; left.spacing = S(4)
         // A spacer between them again, now that the meter has a ceiling: what
         // is left over after both have taken their width goes here rather than
         // stretching the meter across the window.
         let headerRow = NSStackView(views: [left, NSView(), meters])
-        headerRow.orientation = .horizontal; headerRow.alignment = .centerY; headerRow.spacing = 24
+        headerRow.orientation = .horizontal; headerRow.alignment = .centerY; headerRow.spacing = S(24)
         left.setContentHuggingPriority(.required, for: .horizontal)
         // The readout used to start a third of the way in, behind three dim
         // zeros. With those gone it sits against the panel edge, which reads as
         // crowded — the indent gives the whole left block, name and all, the
         // margin the zeros used to provide.
         headerRow.edgeInsets = NSEdgeInsets(top: 0, left: S(16), bottom: 0, right: 0)
-        embed(headerRow, in: header, inset: 14)
+        embed(headerRow, in: header, inset: S(14))
 
         // bottom transport
         let bottom = panelView()
@@ -657,12 +671,12 @@ final class MainView: NSView {
             return TogglePad(name, font: f) { Receiver.mode(m) }
         }
         let modeRow = NSStackView(views: modePads)
-        modeRow.orientation = .horizontal; modeRow.spacing = 2
+        modeRow.orientation = .horizontal; modeRow.spacing = S(2)
         volBar.onSet = { level in Receiver.volume(level: level) }
         volBar.translatesAutoresizingMaskIntoConstraints = false
         let bottomRow = NSStackView(views: [prev, next, down, up, modeRow, NSView(),
                                             volDown, volBar, volUp, volLabel, mutePad, powerPad])
-        bottomRow.orientation = .horizontal; bottomRow.spacing = 4; bottomRow.alignment = .centerY
+        bottomRow.orientation = .horizontal; bottomRow.spacing = S(4); bottomRow.alignment = .centerY
         // The volume bar gives way before the buttons do: a shorter bar is
         // still a usable volume control, a clipped button is not.
         volBar.setContentCompressionResistancePriority(.init(1), for: .horizontal)
@@ -733,22 +747,6 @@ final class MainView: NSView {
             self.spectrum.holdEnabled.toggle()
             self.holdPad.isOn = self.spectrum.holdEnabled
         }
-        // The VFO step lives on the receiver (the deck's dial reads the same
-        // value), so the menu is built from what /step reports rather than from
-        // a list hard-coded here that would drift.
-        stepPop.font = mono(16)
-        stepPop.target = ButtonBox.shared
-        stepPop.action = #selector(ButtonBox.fire(_:))
-        ButtonBox.shared.actions[ObjectIdentifier(stepPop)] = { [weak self] in
-            guard let self, self.stepPop.indexOfSelectedItem >= 0,
-                  self.stepPop.indexOfSelectedItem < self.stepValues.count else { return }
-            let hz = self.stepValues[self.stepPop.indexOfSelectedItem]
-#if STANDALONE
-            if let set = self.onStep, set(hz) { return }   // this window's own receiver
-#endif
-            Receiver.step(hz: hz) { step, values in self.adoptStep(step, values) }
-        }
-
         // Smoothing as a number you can type, with ±1 steps — the ladder of
         // preset values was too coarse to find the point where the noise
         // settles without smearing a signal. Same shape SDR++ uses.
@@ -794,14 +792,10 @@ final class MainView: NSView {
 
         // Built as a list rather than a literal, so the standalone-only
         // controls below can be appended under a compile-time branch.
-        // IQ right after STEP, in both bundles: both describe what the
-        // receiver is doing rather than how the picture is drawn.
-        var barItems: [NSView] = [
-            label("STEP", mono(14), P.faint), stepPop,
+        let barItems: [NSView] = [
             label("IQ", mono(14), P.faint), iqPop,
             label("FFT", mono(14), P.faint), fftPop,
             label("RATE", mono(14), P.faint), fpsPop, label("fps", mono(14), P.faint),
-            
             label("SMOOTH", mono(14), P.faint), smoothField, smoothStepper, avgLabel,
             holdPad,
             NSView(),
@@ -816,7 +810,12 @@ final class MainView: NSView {
         barRow.addArrangedSubview(srcLabel)
 #endif
         barRow.orientation = .horizontal
-        barRow.spacing = 4
+        barRow.spacing = S(4)
+        // A pop-up's or a stepper's box is the size of its control size, not of
+        // its font: at min they stood as tall as at max around smaller text.
+        for c in [iqPop, fftPop, fpsPop, smoothField, smoothStepper] as [NSControl] {
+            c.controlSize = controlSizeForScale()
+        }
         barRow.alignment = .centerY
         // Same for the display toolbar: the source label carries an error
         // message that can be arbitrarily long.
@@ -837,6 +836,14 @@ final class MainView: NSView {
             t.lineBreakMode = .byTruncatingTail
             t.cell?.usesSingleLineMode = true
         }
+        // The two derived readouts leave a narrow window whole rather than
+        // stay as "MAX…": the first says what the sliders say, the second what
+        // the SMOOTH field does.
+        for (v, p) in [(dbLabel, 800), (avgLabel, 900)] as [(NSTextField, Float)] {
+            v.setContentCompressionResistancePriority(.init(740), for: .horizontal)
+            barRow.setVisibilityPriority(.init(p), for: v)
+        }
+        barRow.setClippingResistancePriority(.init(730), for: .horizontal)
         embed(barRow, in: bar, inset: S(12))
 
         // Zoom and the dB window as continuous vertical sliders down the right
@@ -871,6 +878,7 @@ final class MainView: NSView {
         minSlider.minValue = -160; minSlider.maxValue = 0; minSlider.doubleValue = Double(spectrum.dbFloor)
         for sl in [zoomSlider, wfSlider, maxSlider, minSlider] {
             sl.isVertical = true
+            sl.controlSize = controlSizeForScale()
             sl.target = ButtonBox.shared
             sl.action = #selector(ButtonBox.fire(_:))
             sl.translatesAutoresizingMaskIntoConstraints = false
@@ -918,7 +926,7 @@ final class MainView: NSView {
         ])
         railStack.orientation = .vertical
         railStack.alignment = .centerX
-        railStack.spacing = 4
+        railStack.spacing = S(4)
         railStack.distribution = .fill
         // Say what the sliders are actually set to, before anyone touches one.
         syncRange()
@@ -927,16 +935,16 @@ final class MainView: NSView {
         railStack.translatesAutoresizingMaskIntoConstraints = false
         rail.addSubview(railStack)
         NSLayoutConstraint.activate([
-            railStack.topAnchor.constraint(equalTo: rail.topAnchor, constant: 8),
-            railStack.bottomAnchor.constraint(equalTo: rail.bottomAnchor, constant: -8),
+            railStack.topAnchor.constraint(equalTo: rail.topAnchor, constant: S(8)),
+            railStack.bottomAnchor.constraint(equalTo: rail.bottomAnchor, constant: -S(8)),
             railStack.centerXAnchor.constraint(equalTo: rail.centerXAnchor),
         ])
 
         // Band shortcuts. Scrolling a store that runs from medium wave to FM to
         // reach the next band is the motion this removes.
         let bandGrid = NSGridView()
-        bandGrid.rowSpacing = 3
-        bandGrid.columnSpacing = 3
+        bandGrid.rowSpacing = S(3)
+        bandGrid.columnSpacing = S(3)
         bandGrid.translatesAutoresizingMaskIntoConstraints = false
         let pads = Receiver.bands.map { b in
             TogglePad(b.name, font: mono(14), momentary: true) { Receiver.jump(to: b) }
@@ -983,7 +991,7 @@ final class MainView: NSView {
 
             presetList.topAnchor.constraint(equalTo: top.bottomAnchor),
             presetLeadingC,
-            presetList.widthAnchor.constraint(equalToConstant: S(306)),
+            presetList.widthAnchor.constraint(equalToConstant: S(PresetList.paneWidth)),
             presetList.bottomAnchor.constraint(equalTo: bandBar.topAnchor),
 
             bandBarLeadingC,
@@ -999,7 +1007,9 @@ final class MainView: NSView {
 
             bar.topAnchor.constraint(equalTo: header.bottomAnchor),
             bar.leadingAnchor.constraint(equalTo: presetList.trailingAnchor),
-            bar.trailingAnchor.constraint(equalTo: options.leadingAnchor),
+            // Over the options pane as well: short of it, the bar ran out of
+            // room and cut its own text beside an empty strip.
+            bar.trailingAnchor.constraint(equalTo: rail.leadingAnchor),
             bar.heightAnchor.constraint(equalToConstant: S(50)),
 
             spectrum.topAnchor.constraint(equalTo: bar.bottomAnchor),
@@ -1169,24 +1179,14 @@ final class MainView: NSView {
         }
     }
 
-    /// Render the step menu from the receiver's ladder and select what is in
-    /// force — including a value set from the deck while this app was open.
+    /// Keep the ladder STEP's menu is opened from. It lives on the receiver (the
+    /// deck's dial reads the same value) and is taken from what /step reports
+    /// rather than from a list here that would drift.
     func adoptStep(_ stepHz: Int, _ values: [Int]) {
-        if !values.isEmpty, values != stepValues {
-            stepValues = values
-            stepPop.removeAllItems()
-            stepPop.addItems(withTitles: values.map { formatStep(Double($0)) })
-        }
-        if let i = stepValues.firstIndex(of: stepHz) {
-            stepPop.selectItem(at: i)
-        } else if stepHz > 0 {
-            // A step the mode's ladder does not list (a band default, or one
-            // kept from another mode): shown as itself rather than leaving the
-            // last selection standing, which is a menu that lies.
-            stepValues.append(stepHz)
-            stepPop.addItem(withTitle: formatStep(Double(stepHz)))
-            stepPop.selectItem(at: stepValues.count - 1)
-        }
+        if !values.isEmpty { stepValues = values }
+        // A step the mode's ladder does not list (a band default, or one kept
+        // from another mode) is still offered, so the menu can tick it.
+        if stepHz > 0, !stepValues.contains(stepHz) { stepValues.append(stepHz) }
     }
 
     /// Render the controls from what the receiver reports, not from what we
@@ -1356,7 +1356,7 @@ final class MainView: NSView {
         wide.isActive = true
         bar.widthAnchor.constraint(greaterThanOrEqualToConstant: S(140)).isActive = true
         let row = NSStackView(views: [label(name, mono(18), P.faint), bar, num])
-        row.orientation = .horizontal; row.spacing = 8; row.alignment = .centerY
+        row.orientation = .horizontal; row.spacing = S(8); row.alignment = .centerY
         return row
     }
 
@@ -1408,10 +1408,11 @@ final class MainView: NSView {
                      s.iqRateHz * pow(2, Double(s.decStage)) / 1000)
             : "—"
         adoptIqLadder(rateHz: s.iqRateHz, stage: s.decStage, choices: s.iqChoices)
-        dropsLabel.stringValue = s.iqRateHz > 0 ? "drops \(s.audioDrops)" : ""
-        // A non-zero drop count is the audible-glitch signature, so it stops
-        // being a grey footnote the moment it moves off zero.
-        dropsLabel.textColor = s.audioDrops > 0 ? P.warn : P.faint
+        // Said only when there is something to say: a non-zero count is the
+        // audible-glitch signature, and a standing "drops 0" was a line of
+        // diagnostics among the everyday readings.
+        dropsLabel.stringValue = s.iqRateHz > 0 && s.audioDrops > 0 ? "drops \(s.audioDrops)" : ""
+        dropsLabel.textColor = P.warn
         switch s.audioSink {
         case "icecast":
             outLabel.stringValue = "Icecast"
@@ -1473,10 +1474,9 @@ final class MainView: NSView {
         }
         // "▾" where a click opens a menu; a mode with no bandwidth setting
         // (NFM, DSB) shows the number alone.
-        let bwPick = Self.bandwidthChoices(mode: s.mode) != nil ? " ▾" : ""
+        let bwPick = Receiver.bandwidthChoices(mode: s.mode) != nil ? " ▾" : ""
         bwLabel.stringValue = s.bandwidthHz > 0
-            ? (s.bandwidthHz >= 1000 ? String(format: "%.0f kHz", s.bandwidthHz / 1000)
-                                     : String(format: "%.0f Hz", s.bandwidthHz)) + bwPick
+            ? formatStep(s.bandwidthHz) + bwPick
             : "—"
 #if STANDALONE
         // The ladder follows the mode, so it is asked for with the step.
@@ -1489,8 +1489,7 @@ final class MainView: NSView {
             adoptStep(currentStepHz, stepLadder)
         }
         stepLabel.stringValue = s.tuneStepHz > 0
-            ? (s.tuneStepHz >= 1000 ? String(format: "%.0f kHz", s.tuneStepHz / 1000)
-                                    : String(format: "%.0f Hz", s.tuneStepHz)) + " ▾"
+            ? formatStep(s.tuneStepHz) + " ▾"
             : "—"
 
         volBar.level = s.volume
@@ -1555,7 +1554,7 @@ final class CrosshairPad: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 36, height: 36) }
+    override var intrinsicContentSize: NSSize { NSSize(width: S(36), height: S(36)) }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hovered = true }
@@ -1621,7 +1620,7 @@ final class SidebarPad: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 38, height: 30) }
+    override var intrinsicContentSize: NSSize { NSSize(width: S(38), height: S(30)) }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hovered = true }
@@ -1649,7 +1648,7 @@ final class SidebarPad: NSView {
         // Grey, not the accent (user, 2026-11-15): it is a layout switch, not
         // a receiver state, and a lit green key in the corner read as one.
         let ink = isOn ? P.dim : P.faint
-        let g = bounds.insetBy(dx: 9, dy: 8)
+        let g = bounds.insetBy(dx: S(9), dy: S(8))
         let colW = (g.width * 0.36).rounded()
         if isOn {
             ctx.setFillColor(ink.withAlphaComponent(0.55).cgColor)
@@ -1691,7 +1690,7 @@ final class TogglePad: NSView {
 
     override var intrinsicContentSize: NSSize {
         let w = (title as NSString).size(withAttributes: [.font: font]).width
-        return NSSize(width: ceil(w) + 22, height: 34)
+        return NSSize(width: ceil(w) + S(22), height: S(34))
     }
 
     override func mouseDown(with event: NSEvent) { pressed = true; needsDisplay = true }
@@ -1749,7 +1748,7 @@ final class BadgeView: NSView {
 
     override var intrinsicContentSize: NSSize {
         let s = (sizingText as NSString).size(withAttributes: [.font: font])
-        return NSSize(width: ceil(s.width) + 18, height: ceil(s.height) + 10)
+        return NSSize(width: ceil(s.width) + S(18), height: ceil(s.height) + S(10))
     }
 
     /// Set when the badge is also a switch; a plain badge ignores clicks.
@@ -1796,7 +1795,7 @@ final class VolumeBar: NSView {
     var muted = false { didSet { if muted != oldValue { needsDisplay = true } } }
     var onSet: ((Double) -> Void)?
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 190, height: 22) }
+    override var intrinsicContentSize: NSSize { NSSize(width: S(190), height: S(22)) }
 
     private func apply(_ event: NSEvent) {
         let x = convert(event.locationInWindow, from: nil).x
@@ -1807,17 +1806,17 @@ final class VolumeBar: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let h: CGFloat = 10
+        let h: CGFloat = S(10)
         let y = (bounds.height - h) / 2
         let track = CGRect(x: 0, y: y, width: bounds.width, height: h)
-        ctx.addPath(CGPath(roundedRect: track, cornerWidth: 5, cornerHeight: 5, transform: nil))
+        ctx.addPath(CGPath(roundedRect: track, cornerWidth: h / 2, cornerHeight: h / 2, transform: nil))
         ctx.setFillColor(NSColor(red: 0.137, green: 0.149, blue: 0.169, alpha: 1).cgColor)
         ctx.fillPath()
 
         let w = bounds.width * CGFloat(max(0, min(1, level)))
         if w > 1 {
             let fill = CGRect(x: 0, y: y, width: w, height: h)
-            ctx.addPath(CGPath(roundedRect: fill, cornerWidth: 5, cornerHeight: 5, transform: nil))
+            ctx.addPath(CGPath(roundedRect: fill, cornerWidth: min(w, h) / 2, cornerHeight: min(w, h) / 2, transform: nil))
             // Blue in both states (user, 2026-11-15: not the yellow). Muted
             // output still has a level, so the bar keeps its length and only
             // dims — "this is where it will come back to"; the MUTE key and
@@ -2217,20 +2216,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 ? (server.portBusy ? " serving :\(server.servingPort)" : " serving")
                 : (server.portBusy ? " (no control port)" : "")
             let r = radio.deviceInfo.map { "IQ \(Int(Double($0.maxSampleRate) / 1000)) k max" } ?? ""
-            // What fits at the end of the strip: the warning when tuning is not
-            // ours, otherwise the control port. It used to be all of the
-            // tooltip's line, led by "direct", cut off after "direct IQ 2…";
-            // the device's top rate is in the top bar now.
-            // About a dozen characters fit there, so the words are short and the
-            // tooltip says the rest.
-            view.srcLabel.stringValue = radio.canControl
-                ? (server.isServing ? "API :\(server.servingPort)"
-                                    : (server.portBusy ? "no API port" : ""))
-                : "LISTEN ONLY"
-            view.srcLabel.toolTip = (radio.canControl
+            // The strip carries only the warning that tuning is not ours. The
+            // control port is for whoever points a knob or a script at this
+            // window: it is in DIRECT's tooltip, not on screen all day.
+            view.srcLabel.stringValue = radio.canControl ? "" : "LISTEN ONLY"
+            let tip = (radio.canControl
                 ? "The HTTP control port a knob or a script drives this window on. "
                 : "Another client has the device: this window hears it but cannot tune it. ")
                 + "\(r)\(a)\(srv)".trimmingCharacters(in: .whitespaces)
+            view.srcLabel.toolTip = tip
+            view.srcPad.toolTip = tip
             // Was set to the warning colour and then straight back to dim on
             // the next line, so LISTEN ONLY never showed as a warning.
             view.srcLabel.textColor = radio.canControl ? P.dim : P.warn
@@ -2288,7 +2283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// captured here from `UI.scale`, which is why a scale change needs a new
     /// one rather than a redraw.
     private func makeView() -> MainView {
-        let v = MainView(frame: NSRect(x: 0, y: 0, width: 1440, height: 860))
+        let v = MainView(frame: NSRect(x: 0, y: 0, width: S(1440), height: S(860)))
         wire(v)
         return v
     }
@@ -2543,20 +2538,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let wanted = UI.from(RadioConfig.load().uiScale)
 #endif
         guard wanted != UI.scale else { return }
+        let ratio = wanted / UI.scale
         UI.scale = wanted
 
 #if STANDALONE
         let wasConnected = radio.wantConnection
 #endif
-        let frame = window.frame
+        let content = window.contentRect(forFrameRect: window.frame).size
+        let topLeft = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         let fresh = makeView()
         view = fresh
         window.contentView = fresh
         window.contentMinSize = NSSize(width: S(1040), height: S(700))
-        // Keep the window where it was, only clamped up to the new minimum.
-        var f = frame
-        f.size.width = max(f.size.width, window.contentMinSize.width)
-        f.size.height = max(f.size.height, window.contentMinSize.height)
+        // The window goes with its contents, from the same top-left corner: the
+        // three sizes are one layout at three sizes. Left at its old size it
+        // kept max's width around min's controls, and the header and the bars
+        // came apart into gaps. No larger than the screen it is on.
+        let room = (window.screen ?? NSScreen.main)?.visibleFrame
+        var f = window.frameRect(forContentRect: NSRect(
+            x: 0, y: 0,
+            width: max((content.width * ratio).rounded(), window.contentMinSize.width),
+            height: max((content.height * ratio).rounded(), window.contentMinSize.height)))
+        if let room {
+            f.size.width = min(f.width, room.width)
+            f.size.height = min(f.height, room.height)
+        }
+        f.origin = NSPoint(x: topLeft.x, y: topLeft.y - f.height)
+        if let room {
+            f.origin.x = max(room.minX, min(f.minX, room.maxX - f.width))
+            f.origin.y = max(room.minY, min(f.minY, room.maxY - f.height))
+        }
         window.setFrame(f, display: true)
 
         // Restore what the new view cannot know about itself. All of it is the

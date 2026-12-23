@@ -48,8 +48,8 @@ final class SignalMeter: XView {
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private let barH: CGFloat = 12
-    override var intrinsicContentSize: CGSize { CGSize(width: XView.noIntrinsicMetric, height: 30) }
+    private let barH: CGFloat = S(12)
+    override var intrinsicContentSize: CGSize { CGSize(width: XView.noIntrinsicMetric, height: S(30)) }
 
     #if !canImport(UIKit)
     /// Flipped, so one set of arithmetic draws this on both platforms. It was
@@ -73,7 +73,7 @@ final class SignalMeter: XView {
         // Segments rather than a continuous fill. 4 pt lit, 2 pt dark: any
         // finer and the gaps close up at this height into the solid bar this
         // was meant to stop being.
-        let seg: CGFloat = 4, gap: CGFloat = 2
+        let seg: CGFloat = S(4), gap: CGFloat = max(1, S(2))
         let n = max(1, Int((w + gap) / (seg + gap)))
         let lit = Int((Double(n) * max(0, min(1, value))).rounded())
         let peakSeg = Int((Double(n) * max(0, min(1, peak))).rounded()) - 1
@@ -99,7 +99,7 @@ final class SignalMeter: XView {
         // overlap into a smear, and a scale that cannot be read is worse than
         // a coarser one that can. Ends and middle survive.
         let room = w / CGFloat(max(1, ticks.count))
-        let shown = room >= 52 ? ticks
+        let shown = room >= S(52) ? ticks
                   : ticks.enumerated().filter { $0.offset % 2 == 0 }.map { $0.element }
 
         // The ticks are stroked as one path before any text is drawn: a text
@@ -110,8 +110,8 @@ final class SignalMeter: XView {
         for t in shown {
             let x = (w * CGFloat(max(0, min(1, t.at)))).rounded()
             let tx = min(max(0.5, x), w - 0.5)
-            ctx.move(to: CGPoint(x: tx, y: barH + 2))
-            ctx.addLine(to: CGPoint(x: tx, y: barH + 6))
+            ctx.move(to: CGPoint(x: tx, y: barH + S(2)))
+            ctx.addLine(to: CGPoint(x: tx, y: barH + S(6)))
         }
         ctx.strokePath()
 
@@ -124,7 +124,7 @@ final class SignalMeter: XView {
             let lx = min(max(0, x - size.width / 2), w - size.width)
             // ...and clamped to the bottom edge, so a scale that has grown with
             // the UI scale is short of room rather than drawn outside the view.
-            let ly = min(barH + 7, max(0, bounds.height - size.height))
+            let ly = min(barH + S(7), max(0, bounds.height - size.height))
             str.draw(at: CGPoint(x: lx, y: ly),
                      withAttributes: [.font: font, .foregroundColor: Pal.faint])
         }

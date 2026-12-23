@@ -25,22 +25,23 @@ plugin's receiver instead, use the other bundle, `Deck RX.app`.
 
 | | |
 | --- | --- |
-| **top bar** | `SOURCE` — the server's address and the receiver behind it by name (`SpyServer · Airspy HF+`, `SpyServer · RTL-SDR`, `rtl_tcp (RTL-SDR)`, `Airspy HF+ (USB)`), or `link down` in the warning colour; `IQ` — the rate the receiver works at against the device's rate (`600k of 2400k`); `AUDIO` — the output and the number of times it has run dry since launch. Hover over any of them for the same in words |
+| **top bar** | `SOURCE` — the server's address and the receiver behind it by name (`SpyServer · Airspy HF+`, `SpyServer · RTL-SDR`, `rtl_tcp (RTL-SDR)`, `Airspy HF+ (USB)`), or `link down` in the warning colour; `IQ` — the rate the receiver works at against the device's rate (`600k of 2400k`); `AUDIO` — the output, followed by `drops` and a count once it has run dry (nothing while it has not). Hover over any of them for the same in words |
 | **pane switch** (left end of the top bar) | slides the left pane alone — the preset list and BAND JUMP — out and back; the options pane stays. Not kept across a relaunch |
 | **PRESET ◀ ▶** | step through the list on the left |
 | **TUNE − +** | one step, and the step follows the mode: 9 kHz on AM, 100 kHz on FM |
 | **WFM … CW** | the mode. Bandwidth and the options panel follow it |
-| **BW ▾ / STEP ▾** (under the readout) | the bandwidth and the tuning step in force; click either to pick another. BW offers the mode's bandwidths (NFM and DSB have no setting and show the number alone) |
-| **STEP** | the same step from the ladder that suits the mode. What is picked is kept per mode, and on AM per band (medium wave and shortwave each keep their own); with nothing picked it is the band's raster — 9 kHz on medium wave, 5 kHz on shortwave, 100 kHz on FM. It is this window's step; the plugin has its own |
+| **BW ▾ / STEP ▾** (under the readout) | the bandwidth and the tuning step in force; click either to pick another. This is the only place they are set. BW offers the mode's bandwidths (NFM and DSB have no setting and show the number alone). STEP offers the ladder that suits the mode: what is picked is kept per mode, and on AM per band (medium wave and shortwave each keep their own); with nothing picked it is the band's raster — 9 kHz on medium wave, 5 kHz on shortwave, 100 kHz on FM. It is this window's step; the plugin has its own |
 | **IQ** | the width the receiver runs at, and so the width of the spectrum. Through a SpyServer, the device's maximum halved per stage, up to 1 MHz (912k / 456k / 228k / 114k on an Airspy HF+, 600k / 300k / 150k on an RTL-SDR V4). On RTL-TCP and RTL-SDR (USB), the rates the chip itself takes — 3200k down to 1024k — and the 2.4 MHz halvings below them. Changing it reconnects. The menu shows the rate actually running: a pick narrower than the mode needs runs at the narrowest that carries it |
 | **FFT / RATE / SMOOTH** | the spectrum: resolution, frame rate, how much it is averaged |
 | **HOLD** | freezes the trace; the waterfall keeps running |
-| **MIN … MAX … dB** | the dB window the trace and the waterfall are drawn in — the MIN and MAX sliders on the right edge, as numbers |
+| **MIN … MAX … dB** | the dB window the trace and the waterfall are drawn in — the MIN and MAX sliders on the right edge, as numbers. Left out when the window is too narrow for it |
 | **DIRECT / AUDIO** | the link, and the sound |
 | **NR / LVL** | noise reduction, and the output leveller |
 | **IMPORT** | pulls SDR++'s bookmarks into the preset list |
-| **API :port** (end of the strip) | the port the control endpoint answers on, for a knob or a script — 8771, or the next free one when the plugin already holds it; **LISTEN ONLY** in the warning colour when another client holds the receiver (see [Sharing the receiver](#sharing-the-receiver)) |
-| **options pane** (right) | the live mode's settings, the RF gain and the receiver's own. ON / OFF rows flip on a click; every other row opens its list with the value in force ticked |
+| **LISTEN ONLY** (end of the strip) | in the warning colour, when another client holds the receiver (see [Sharing the receiver](#sharing-the-receiver)); a link that is down says so in the same place. Empty otherwise. Hover over **DIRECT** for the port the control endpoint answers on, for a knob or a script — 8771, or the next free one when the plugin already holds it |
+| **options pane** (right) | the live mode's settings, the RF gain and the receiver's own. The first two groups, the ones used while listening, are set larger than the rest. ON / OFF rows flip on a click; every other row opens its list with the value in force ticked |
+| **UI scale** (options → RECEIVER) | min / middle / max: the whole window at three sizes, 0.72 / 0.85 / 1. Everything in it shrinks by the same ratio, and the window with it |
+| **the list** (left) | grouped by band, the unit in the band's heading. A long name takes a second line. The mode is named only where it is not the band's usual one (WFM on FM and VHF, AM elsewhere) |
 | **+ Add / Edit** (above the list) | Add puts what is tuned on the list, named from the station database when it knows the frequency. Edit turns a click on a row into a sheet — name, kHz, mode, Delete — until Done. The same two buttons the iPad has, writing the same file |
 | **BAND JUMP** | MW, the shortwave metre bands, FM |
 | **ZOOM / MAX / MIN / TIME** (right edge) | span, the dB window top and bottom, and how much history the waterfall holds. MAX / MIN set the waterfall's colour range too, as in SDR++, and recolour the whole history. MAX and MIN travel 0 … −160 dB and stay at least 10 dB apart. The waterfall is drawn from the unsmoothed FFT; SMOOTH acts on the trace only |

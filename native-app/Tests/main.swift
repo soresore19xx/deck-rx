@@ -155,7 +155,8 @@ check("NFM uses the narrow FM bandwidth", cfg.bandwidth(for: NFM) == cfg.nfmBand
 check("WFM uses FM bandwidth", cfg.bandwidth(for: WFM) == 150_000)
 check("DSB uses the narrow FM bandwidth", cfg.bandwidth(for: DSB) == cfg.nfmBandwidthHz)
 check("AM uses AM bandwidth", cfg.bandwidth(for: AM) == 9_000)
-check("USB uses AM bandwidth", cfg.bandwidth(for: USB) == 9_000)
+check("SSB and CW use the SSB bandwidth", [USB, LSB, CW].allSatisfy { cfg.bandwidth(for: $0) == cfg.ssbBandwidthHz }
+      && cfg.ssbBandwidthHz == 2_400)
 
 section("IF noise reduction is FM-only, with the right bin count")
 // SDR++ restricts FMIF to the FM demodulators; 32 bins for broadcast, 16 for

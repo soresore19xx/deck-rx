@@ -212,6 +212,11 @@ final class OptionsPanel: NSView {
     /// their insets from the frame, which already clears the scroller, so
     /// their names and values still line up with the rows outside it.
     private var inBox = false
+    /// Set while the rows ridden during listening are built — the mode's own
+    /// settings and RF. They are larger than the set-once rows below them; at
+    /// one size the panel gave "Noise reduction" and "SDR++ import" the same
+    /// weight.
+    private var prominent = false
     private var linkPad: TogglePad?
 
     /// CONNECT / DISCONNECT, at the head of the SERVER group. The same switch
@@ -277,11 +282,12 @@ final class OptionsPanel: NSView {
     private func row(_ title: String, _ name: String, _ kind: Kind) -> NSView {
         // Monospaced, like the value. A proportional name beside a monospaced
         // value put two rhythms in one line and read as two different tables.
-        let t = label(title, mono(13), P.dim)
+        let font = mono(prominent ? 15 : 13)
+        let t = label(title, font, P.dim)
         t.lineBreakMode = .byTruncatingTail
         // The value is the part you read; let the name lose characters first.
         t.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let v = label("—", mono(13), P.text)
+        let v = label("—", font, P.text)
         // Half the panel, at most. A long value — "system default" — otherwise
         // pushed the name out entirely and left "Audi...", which says nothing
         // about what the value belongs to. Both truncate; the name goes second.
@@ -294,7 +300,7 @@ final class OptionsPanel: NSView {
         r.orientation = .horizontal
         r.spacing = S(8)
         r.translatesAutoresizingMaskIntoConstraints = false
-        r.heightAnchor.constraint(equalToConstant: S(23)).isActive = true
+        r.heightAnchor.constraint(equalToConstant: S(prominent ? 28 : 23)).isActive = true
         // 0.55 was too tight for this one row: "Audio out" and "system
         // default" both truncated, which is the worst of both. 0.66 lets a long
         // value keep its shape while the name stays readable.
@@ -427,17 +433,17 @@ final class OptionsPanel: NSView {
         fields.removeAll()
         linkPad = nil
         var views: [NSView] = []
+        prominent = true
+        // No Bandwidth row in any of them: it is under the readout, with STEP.
         switch mode {
         case 0, 1:   // NFM / WFM
             views.append(header("FM OPTIONS"))
-            views.append(row("Bandwidth", "fm.bandwidth", .list([90_000, 100_000, 110_000, 150_000, 200_000, 250_000], "kHz")))
             views.append(row("De-emphasis", "fm.deemphasis", .text(["off", "50us", "75us"])))
             views.append(row("IFNR", "fm.ifnr", .bool))
             views.append(row("Audio HPF", "fm.highPass", .bool))
             views.append(row("Audio LPF", "fm.lowPass", .bool))
         case 2:      // AM
             views.append(header("AM OPTIONS"))
-            views.append(row("Bandwidth", "am.bandwidth", .list([4_000, 6_000, 9_000, 12_000], "kHz")))
             views.append(row("Sync detect", "am.sync", .bool))
             views.append(row("Auto notch", "am.autoNotch", .bool))
             views.append(row("Noise reduction", "am.nr", .bool))
@@ -447,7 +453,6 @@ final class OptionsPanel: NSView {
             views.append(row("AGC decay", "am.agcDecay", .list([1, 2, 5, 8, 12, 20], "")))
         default:     // USB / LSB / CW
             views.append(header("SSB / CW OPTIONS"))
-            views.append(row("Bandwidth", "ssb.bandwidth", .list([500, 1_000, 1_800, 2_400, 3_000], "Hz")))
             views.append(row("BFO pitch", "ssb.bfo", .list([400, 500, 600, 700, 800, 1_000], "Hz")))
             // USB / LSB only: CW's signal is itself a steady tone.
             views.append(row("Auto notch", "ssb.autoNotch", .bool))
@@ -471,6 +476,7 @@ final class OptionsPanel: NSView {
             views.append(row("Antenna", "rx.antenna", .menu({ ["ANT 1", "ANT 2", "ANT 3", "ANT 4"] })))
         }
 
+        prominent = false
         // Receiver-wide settings, the ones the deck keeps in its Property
         // Inspector. Without them the window can drive the radio but not
         // configure it, which is half a front-end.
@@ -606,8 +612,7 @@ final class OptionsPanel: NSView {
             return live[name]
         }
         guard let group = live[String(parts[0])] as? [String: Any] else { return nil }
-        let key = parts[1] == "bandwidth" && parts[0] == "ssb" ? "bandwidthHz"
-                : parts[1] == "bfo" ? "bfoPitchHz" : String(parts[1])
+        let key = parts[1] == "bfo" ? "bfoPitchHz" : String(parts[1])
         return group[key]
     }
 
@@ -656,9 +661,7 @@ final class OptionsPanel: NSView {
             case .list(_, let unit):
                 let d = (v as? Double) ?? Double((v as? Int) ?? 0)
                 r.value.textColor = P.text
-                if unit == "kHz" {
-                    r.value.stringValue = String(format: "%g kHz", d / 1000)
-                } else if unit.isEmpty {
+                if unit.isEmpty {
                     r.value.stringValue = String(format: "%g", (d * 10).rounded() / 10)
                 } else {
                     r.value.stringValue = String(format: "%g %@", d, unit)
@@ -722,8 +725,7 @@ final class OptionsPanel: NSView {
                 let d = (value(for: name) as? Double) ?? Double((value(for: name) as? Int) ?? 0)
                 cur = String(format: "%g", d)
                 options = values.map { v in
-                    let t = unit == "kHz" ? String(format: "%g kHz", v / 1000)
-                          : unit.isEmpty ? String(format: "%g", v)
+                    let t = unit.isEmpty ? String(format: "%g", v)
                           : String(format: "%g %@", v, unit)
                     return (t, String(format: "%g", v))
                 }

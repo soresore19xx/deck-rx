@@ -19,23 +19,15 @@ enum UI {
     }
     static let names = ["min", "middle", "max"]
 
-    /// The frequency readout and the station line above it take a second
-    /// reduction on top of the window scale. They are the largest things on
-    /// screen by a wide margin — a 96 pt seven-segment row and a 26 pt name —
-    /// so scaling them with everything else still leaves them dominating a
-    /// small window while the panels around them have given all they can.
-    static var headline: CGFloat { scale < 0.8 ? scale * 0.78 : scale < 1 ? scale * 0.88 : 1 }
+    /// The frequency readout, the station line and the header they stand in.
+    /// They follow `scale` like everything else. They used to take a second
+    /// reduction on top of it, and at min the readout came out at 0.56 beside
+    /// pads and panels at 0.72: three sizes, three different balances.
+    static func H(_ v: CGFloat) -> CGFloat { S(v) }
 
-    /// Dimension scaled for those two, rounded.
-    static func H(_ v: CGFloat) -> CGFloat { (v * headline).rounded() }
-
-    /// The preset list goes the other way: a floor, not a second reduction.
-    /// The list is the thing that gets read, and at 0.72 a station name was a
-    /// 9-point line on a 13-inch screen — the smallest setting was chosen to
-    /// make the controls fit, not to make the names unreadable. Everything
-    /// else on the page follows `scale`; the list stops at 0.88.
-    static var list: CGFloat { max(scale, 0.88) }
-    static func L(_ v: CGFloat) -> CGFloat { (v * list).rounded() }
+    /// Type that is read rather than glanced at — the iPad's station names and
+    /// its Options sheet — follows the scale down to a size that still reads.
+    static func text(_ v: CGFloat) -> CGFloat { max(11, S(v)) }
 }
 
 /// Scaled dimension. Rounded, because a half-pixel constraint on every panel
@@ -290,6 +282,21 @@ enum Receiver {
     /// buttons — sounds better and reads worse: a store holding 5750, 6055,
     /// 7325, 9975 and 17650 falls into seven groups for eight entries, because
     /// half of them sit between the broadcast bands rather than inside one.
+    /// What a station in this band is normally received in. A preset row names
+    /// its mode only when it is something else.
+    static func usualMode(_ band: String) -> Int { band == "FM" || band == "VHF" ? 1 : 2 }
+
+    /// The bandwidths a mode offers and the option that sets them. nil: the
+    /// mode has no bandwidth setting.
+    static func bandwidthChoices(mode: Int) -> (key: String, values: [Int])? {
+        switch mode {
+        case 1:       return ("fm.bandwidth", [90_000, 100_000, 110_000, 150_000, 200_000, 250_000])
+        case 2:       return ("am.bandwidth", [4_000, 6_000, 9_000, 12_000])
+        case 4, 5, 6: return ("ssb.bandwidth", [500, 1_000, 1_800, 2_400, 3_000])
+        default:      return nil
+        }
+    }
+
     static func bandName(ofHz hz: Double) -> String {
         if hz < 1_800_000 { return "MW" }        // long wave and medium wave
         if hz < 30_000_000 { return "SW" }       // everything else on HF

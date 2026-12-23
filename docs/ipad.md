@@ -25,14 +25,17 @@ Landscape, and the width goes to the spectrum.
   landing point snaps to the band's raster, so 954 kHz is reachable by touch.
 - **the readout**, tuned by tapping a digit, with the station name above, the
   S and N meters beside it and the JST / UTC clock at the right. Under it: the mode, the STEREO / MONO badge, and
-  the bandwidth. On WFM the badge is a switch for the tuned station: tap it to
+  the bandwidth, which is also the menu that changes it (NFM has one width and
+  opens nothing). On WFM the badge is a switch for the tuned station: tap it to
   keep a weak station in mono, tap MONO to bring stereo back (see
   [Solo](solo.md#stereo-and-mono) — it works the same way).
 - **tune keys** that are multiples of the mode's own step, with the step in the
   box beside them — `-100` is 900 kHz on medium wave and 10 MHz on FM, which a
   key marked `-100` cannot say on its own.
 - **presets** grouped by band, with the row marked by the frequency the receiver
-  is actually on rather than by what was last picked. Add / Edit / long-press to
+  is actually on rather than by what was last picked. The unit is in the band's
+  heading, a long name takes a second line, and the mode is named only where it
+  is not the band's usual one. Add / Edit / long-press to
   rename. The iPad keeps its own `presets.json`, not the plugin's.
   ◀ / ▶ beside the PRESET heading step to the previous / next preset by
   frequency, wrapping at the ends — Solo's ◀ PRESET / PRESET ▶ pads.
@@ -87,12 +90,10 @@ at 150 kHz a full-deviation stereo broadcast only separates by 30 dB.
 There is no volume control: the iPad's own buttons are the volume, and a second
 attenuator in series only costs headroom.
 
-**UI scale** (min / middle / max, in the options sheet) sizes everything at
-once, with two exceptions that go their own way. The preset list has a floor:
-at the smallest setting it stops at 0.88 of full size rather than following
-the controls down to 0.72, because the list is what gets read and a 9-point
-station name was not a setting anyone chose. The station labels on the trace
-follow the scale like everything else.
+**UI scale** (min / middle / max, in the options sheet) sizes everything by the
+same ratio, 0.72 / 0.85 / 1 — the readout, the meters, the scales on the trace,
+the preset list and the keys. The station names and the options sheet stop at
+11 points, below which they are hard to read.
 
 When the keyboard is up, the block from BAND down rises above it and the trace
 gives up the height. A keyboard docked on the bottom edge lifts the block by its

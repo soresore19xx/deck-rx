@@ -2040,7 +2040,7 @@ final class RadioViewController: UIViewController {
         let a = UIAlertController(title: "Edit preset", message: nil, preferredStyle: .alert)
         a.addTextField { $0.text = p.name }
         a.addTextField {
-            $0.text = String(format: "%.0f", p.freq / 1000)
+            $0.text = formatKHz(p.freq)
             $0.keyboardType = .decimalPad
             $0.placeholder = "kHz"
         }

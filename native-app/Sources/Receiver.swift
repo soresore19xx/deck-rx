@@ -548,9 +548,15 @@ func formatStep(_ hz: Double) -> String {
     return String(format: "%g Hz", hz)
 }
 
+/// kHz, written one way at every frequency: 594, 1008, 9740. A decimal appears
+/// only when the frequency has one, so an Edit sheet never rounds it away.
+func formatKHz(_ hz: Double) -> String {
+    let tenths = (hz / 100).rounded()
+    return String(format: tenths.truncatingRemainder(dividingBy: 10) == 0 ? "%.0f" : "%.1f", tenths / 10)
+}
+
 func formatFreq(_ hz: Double) -> (String, String) {
     if hz <= 0 { return ("—", "") }
     if hz >= 30_000_000 { return (String(format: "%.2f", hz / 1_000_000), "MHz") }
-    if hz >= 1_000_000  { return (String(format: "%.0f", hz / 1000), "kHz") }
-    return (String(format: "%.1f", hz / 1000), "kHz")
+    return (formatKHz(hz), "kHz")
 }

@@ -619,9 +619,10 @@ final class SpectrumView: XView {
         ]).draw(at: p)
     }
 
-    /// Axis labels in the style receivers use: 440K, 9.910M.
+    /// Axis labels in the style receivers use: 440K, 9.910M. The change is above
+    /// medium wave, so that band reads 990K, 1000K, 1010K and not 990K, 1.000M.
     private func axisFreq(_ hz: Double) -> String {
-        if hz >= 1_000_000 { return String(format: "%.3fM", hz / 1_000_000) }
+        if hz >= 1_800_000 { return String(format: "%.3fM", hz / 1_000_000) }
         return String(format: "%.0fK", hz / 1000)
     }
 

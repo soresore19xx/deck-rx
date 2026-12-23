@@ -1093,7 +1093,7 @@ final class MainView: NSView {
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         let nameField = NSTextField(string: p.name)
-        let khzField = NSTextField(string: String(format: "%.1f", p.freq / 1000))
+        let khzField = NSTextField(string: formatKHz(p.freq))
         let modeField = NSTextField(string: p.mode < MODE_NAMES.count ? MODE_NAMES[p.mode] : "WFM")
         modeField.placeholderString = MODE_NAMES.joined(separator: " / ")
         // The antenna selector input this station switches to

@@ -1991,16 +1991,18 @@ final class RadioViewController: UIViewController {
                 gapAtDrop = radio.maxPacketGapMs
                 lastDrops = drops
             }
-            // Only once there has been one: a line of zeros is a readout for
-            // whoever wrote the receiver, not for whoever is listening to it.
+            // Always shown, 0 included: hidden at 0, "no drops" and "the item
+            // is gone" looked the same (asked for on 2026-10-25, and put back
+            // on 2026-12-23 after a tidy-up had hidden it again).
             let tail = drops > 0
-                ? String(format: "  drops %d (gap was %.0f ms)", drops, gapAtDrop)
-                : ""
+                ? String(format: "  drops %d (gap was %.0fms)  gap %.0fms",
+                         drops, gapAtDrop, radio.maxPacketGapMs)
+                : String(format: "  drops 0  gap %.0fms", radio.maxPacketGapMs)
             // Which receiver, first: with two SpyServers on one host the
             // address alone does not say whether this is the HF+ or the V4.
-            setText(statusLabel, String(format: "connected  %@  %@  RSSI %.0f dBFS  SNR %.0f dB%@",
+            setText(statusLabel, String(format: "connected  %@  %@  RSSI %.0f dBFS  SNR %.0f dB  %.0f kHz audio%@",
                                       radio.deviceLabel, modeName(radio.mode), radio.rssiDbfs, radio.snrDb,
-                                      tail))
+                                      radio.audioRate / 1000, tail))
         } else {
             statusLabel.textColor = Pal.faint
             setText(statusLabel, "not connected")

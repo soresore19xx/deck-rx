@@ -25,7 +25,7 @@ plugin's receiver instead, use the other bundle, `Deck RX.app`.
 
 | | |
 | --- | --- |
-| **top bar** | `SOURCE` — the server's address and the receiver behind it by name (`SpyServer · Airspy HF+`, `SpyServer · RTL-SDR`, `rtl_tcp (RTL-SDR)`, `Airspy HF+ (USB)`), or `link down` in the warning colour; `IQ` — the rate the receiver works at against the device's rate (`600k of 2400k`); `AUDIO` — the output, followed by `drops` and a count once it has run dry (nothing while it has not). Hover over any of them for the same in words |
+| **top bar** | `SOURCE` — the server's address and the receiver behind it by name (`SpyServer · Airspy HF+`, `SpyServer · RTL-SDR`, `rtl_tcp (RTL-SDR)`, `Airspy HF+ (USB)`), or `link down` in the warning colour; `IQ` — the rate the receiver works at against the device's rate (`600k of 2400k`); `AUDIO` — the output and `drops`, the number of times it has run dry since launch (`drops 0` while it has not, in the warning colour once it has). Hover over any of them for the same in words |
 | **pane switch** (left end of the top bar) | slides the left pane alone — the preset list and BAND JUMP — out and back; the options pane stays. Not kept across a relaunch |
 | **PRESET ◀ ▶** | step through the list on the left |
 | **TUNE − +** | one step, and the step follows the mode: 9 kHz on AM, 100 kHz on FM |

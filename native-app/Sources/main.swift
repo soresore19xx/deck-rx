@@ -1412,11 +1412,12 @@ final class MainView: NSView {
                      s.iqRateHz * pow(2, Double(s.decStage)) / 1000)
             : "—"
         adoptIqLadder(rateHz: s.iqRateHz, stage: s.decStage, choices: s.iqChoices)
-        // Said only when there is something to say: a non-zero count is the
-        // audible-glitch signature, and a standing "drops 0" was a line of
-        // diagnostics among the everyday readings.
-        dropsLabel.stringValue = s.iqRateHz > 0 && s.audioDrops > 0 ? "drops \(s.audioDrops)" : ""
-        dropsLabel.textColor = P.warn
+        // Shown while the receiver runs, 0 included: with nothing at 0, "no
+        // drops" and "the reading is gone" look the same, which is what was
+        // asked to be put right on 2026-10-25. A non-zero count is the
+        // audible-glitch signature, so it leaves the grey the moment it moves.
+        dropsLabel.stringValue = s.iqRateHz > 0 ? "drops \(s.audioDrops)" : ""
+        dropsLabel.textColor = s.audioDrops > 0 ? P.warn : P.faint
         switch s.audioSink {
         case "icecast":
             outLabel.stringValue = "Icecast"

@@ -374,10 +374,11 @@ final class MainView: NSView {
     let presetList = PresetList(frame: .zero)
     let options = OptionsPanel(frame: .zero)
 
-    // The size of everything else in the bar: at 22 the clocks were the largest
-    // text up there, ahead of the station and the readout under them.
-    private let clockJST = label("—", mono(17), P.text)
-    private let clockUTC = label("—", mono(17), P.dim)
+    // 22, above the 17 of the rest of the bar, and meant to be: the clocks were
+    // brought up to this on request (2026-08-20, the time was too small to
+    // read). A tidy-up on 2026-12-23 levelled them with the bar; that is undone.
+    private let clockJST = label("—", mono(22), P.text)
+    private let clockUTC = label("—", mono(22), P.dim)
     // The top bar reads as tag / value pairs, as JST and UTC always have: a
     // faint tag names what the brighter value after it is. It used to open
     // with a "deck" wordmark and a 6 pt dot with no word to say the dot was the

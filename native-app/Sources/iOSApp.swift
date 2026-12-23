@@ -2178,7 +2178,8 @@ extension RadioViewController: UITableViewDataSource, UITableViewDelegate {
                 cell.contentView.addSubview(v)
             }
             NSLayoutConstraint.activate([
-                f.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: S(8)),
+                // To the right, so the digits line up under one another.
+                f.trailingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.nameX - S(10)),
                 f.centerYAnchor.constraint(equalTo: cell.contentView.centerYAnchor),
                 n.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: Self.nameX),
                 n.trailingAnchor.constraint(lessThanOrEqualTo: m.leadingAnchor, constant: -S(4)),

@@ -268,6 +268,7 @@ final class PresetList: NSView {
             // a 13 pt panel read as two unrelated designs. The frequency stays
             // the largest thing in the list, by less.
             let f = label(num, mono(17, .light), P.text)
+            f.alignment = .right   // digits line up under one another
             // A name too long for one line takes a second instead of ending in
             // "…": what was cut off was the part that told two stations apart.
             let n = NSTextField(wrappingLabelWithString: p.name)
@@ -296,10 +297,10 @@ final class PresetList: NSView {
                 bar.topAnchor.constraint(equalTo: row.topAnchor),
                 bar.bottomAnchor.constraint(equalTo: row.bottomAnchor),
                 bar.widthAnchor.constraint(equalToConstant: S(4)),
-                f.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: S(10)),
+                f.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: S(6)),
                 f.widthAnchor.constraint(equalToConstant: S(62)),
                 f.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-                n.leadingAnchor.constraint(equalTo: f.trailingAnchor, constant: S(8)),
+                n.leadingAnchor.constraint(equalTo: f.trailingAnchor, constant: S(12)),
                 n.trailingAnchor.constraint(lessThanOrEqualTo: m.leadingAnchor),
                 n.centerYAnchor.constraint(equalTo: row.centerYAnchor),
                 // -24, not -10: the vertical scroller overlays the row's

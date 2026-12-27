@@ -374,6 +374,8 @@ final class CmaEqualizer {
     private var spacing = 1
     private var mu: Double = 0
     private var powAlpha: Double = 0
+    /// How far, per sample, held taps ease back to a pass-through (`step`).
+    private var relax: Double = 0
     private var pow: Double = 0
     private(set) var lastI: Double = 0
     private(set) var lastQ: Double = 0
@@ -387,6 +389,7 @@ final class CmaEqualizer {
         let perSample = 500_000 / fs
         mu = 2e-4 * perSample
         powAlpha = min(1, 0.002 * perSample)
+        relax = min(1, 1 / (0.01 * fs))   // 10 ms
         reset()
     }
 
@@ -399,7 +402,12 @@ final class CmaEqualizer {
         lastI = 0; lastQ = 0
     }
 
-    func step(_ iIn: Double, _ qIn: Double) {
+    /// `adapt: false` holds the equaliser without taking it out of the signal:
+    /// its delay (`ref` taps) stays where it is, and the taps ease back to a
+    /// pass-through instead of learning. Stepping around it instead moved the
+    /// signal three samples in time at every change, which FM hears as a click
+    /// (Demods `updateEqGate`).
+    func step(_ iIn: Double, _ qIn: Double, adapt: Bool = true) {
         guard len > 0 else { lastI = iIn; lastQ = qIn; return }
         let p = iIn * iIn + qIn * qIn
         pow = pow > 0 ? pow + (p - pow) * powAlpha : p
@@ -426,15 +434,22 @@ final class CmaEqualizer {
             lastI = iIn; lastQ = qIn
             return
         }
-        // w[k] -= mu (|y|^2 - 1) . y . conj(x[n - k.D])
-        let e = mu * (m - 1)
-        let eI = e * yI, eQ = e * yQ
-        idx = head
-        for k in 0..<CmaEqualizer.taps {
-            let xi = hI[idx], xq = hQ[idx]
-            wI[k] -= eI * xi + eQ * xq
-            wQ[k] -= eQ * xi - eI * xq
-            idx -= spacing; if idx < 0 { idx += len }
+        if adapt {
+            // w[k] -= mu (|y|^2 - 1) . y . conj(x[n - k.D])
+            let e = mu * (m - 1)
+            let eI = e * yI, eQ = e * yQ
+            idx = head
+            for k in 0..<CmaEqualizer.taps {
+                let xi = hI[idx], xq = hQ[idx]
+                wI[k] -= eI * xi + eQ * xq
+                wQ[k] -= eQ * xi - eI * xq
+                idx -= spacing; if idx < 0 { idx += len }
+            }
+        } else {
+            for k in 0..<CmaEqualizer.taps {
+                wI[k] -= relax * (wI[k] - (k == CmaEqualizer.ref ? 1 : 0))
+                wQ[k] -= relax * wQ[k]
+            }
         }
         head = head + 1 < len ? head + 1 : 0
         lastI = yI * scale
@@ -535,9 +550,18 @@ final class Demods {
     private var pilotBpf = Biquad()
     private var lprConfigured = false
     private(set) var wfmInBandMeanPower: Double = 0
-    /// Share of the channel's power the IF filter took away, last buffer.
+    /// Share of the channel's power the IF filter took away, over the last
+    /// `eqGateSeconds` the gate judged.
     private(set) var wfmOutsideShare: Double = 0
     private var eqGateOpen = true
+    private var eqGateChannel: Double = 0
+    private var eqGateInBand: Double = 0
+    private var eqGateSamples = 0
+    /// The first stretch after a start or a retune is not judged: the filters
+    /// are filling and the tuner is settling, and neither is the channel.
+    private var eqGateSettling = true
+    /// Nothing is learnt before the channel has been judged once (`updateEqGate`).
+    private var eqGateJudged = false
 
     /// The equaliser assumes one constant-modulus signal in its input, and a
     /// second station breaks that: with a neighbour 200 kHz off, even 20 dB
@@ -547,14 +571,49 @@ final class Demods {
     /// neighbour brings power the IF filter then takes away. So the share the
     /// IF filter removed tells the two apart, and the equaliser waits while a
     /// neighbour is there.
-    private func updateEqGate(inBand: Double, channel: Double) {
-        guard channel > 0 else { return }
-        wfmOutsideShare = max(0, 1 - inBand / channel)
-        let wasOpen = eqGateOpen
+    ///
+    /// The two powers are summed over `eqGateSeconds` of signal before the
+    /// gate judges, however short the buffers. The IF filter's output runs its
+    /// group delay behind its input, so one buffer's two sums cover different
+    /// stretches of signal, and where the envelope ripples - an echo, the very
+    /// thing the equaliser is for - they differ by whatever happened at the
+    /// buffer's two ends. The HF+ on USB at 912 kHz hands over 2048 samples of
+    /// channel at a time; on those a lone station read anything up to -21 dB
+    /// "outside", and the gate went one way or the other 97 times a second
+    /// (2026-12-27, 81.3 MHz, 3481 times in 36 s; 154 times at 456 kHz, twice
+    /// at 228). What the ends leave does not grow with the stretch, so it
+    /// shrinks as the stretch grows.
+    ///
+    /// And the gate only says whether the equaliser learns: the signal goes
+    /// through it either way (`CmaEqualizer.step`). It used to be stepped
+    /// around while shut and reset on shutting, so each of those changes
+    /// moved the signal three samples in time: the crackle on that station,
+    /// 18 dB of it in the quiet band under the pilot.
+    ///
+    /// A station is judged before the equaliser learns anything on it. Left
+    /// to learn on a neighbour it turns part of it down, the share it leaves
+    /// for the IF filter to remove drops under the gate's level within 0.1 s,
+    /// and the gate never finds out (a neighbour at the same level 200 kHz
+    /// off: -12 dB on the first 36 ms, -28 dB over the next 108 with the
+    /// equaliser learning).
+    private func updateEqGate(inBand: Double, channel: Double, samples: Int) {
+        eqGateChannel += channel; eqGateInBand += inBand; eqGateSamples += samples
+        guard wfmIfRate > 0, Double(eqGateSamples) >= Self.eqGateSeconds * wfmIfRate else { return }
+        let all = eqGateChannel, kept = eqGateInBand
+        eqGateChannel = 0; eqGateInBand = 0; eqGateSamples = 0
+        if eqGateSettling { eqGateSettling = false; return }
+        guard all > 0 else { return }
+        wfmOutsideShare = max(0, 1 - kept / all)
         if eqGateOpen, wfmOutsideShare > Self.eqGateClose { eqGateOpen = false }
         else if !eqGateOpen, wfmOutsideShare < Self.eqGateOpen { eqGateOpen = true }
-        if wasOpen && !eqGateOpen { wfmEq.reset() }
+        eqGateJudged = true
     }
+    /// Another station, or a new start: judged on its own, from an open gate.
+    private func restartEqGate() {
+        eqGateChannel = 0; eqGateInBand = 0; eqGateSamples = 0
+        eqGateOpen = true; eqGateSettling = true; eqGateJudged = false
+    }
+    static let eqGateSeconds = 0.1
     /// Measured 2026-10-25 (2.4 MHz and 456 kHz, 250 kHz IF): a lone station
     /// spills at most -30.2 dB past the IF filter — full-deviation stereo at
     /// 15 kHz, an 8.8 µs echo, or noise down to 28 dB SNR — and a neighbour
@@ -704,7 +763,8 @@ final class Demods {
         var oi = 0
         var inBandSum: Double = 0
         var chanSum: Double = 0
-        let eqActive = wfmEqOn && wfmIfRate > 0 && eqGateOpen
+        let eqActive = wfmEqOn && wfmIfRate > 0
+        let eqLearns = eqGateOpen && eqGateJudged   // see `updateEqGate`
         var quietSum: Double = 0, totalSum: Double = 0
         let a = deempAlpha
 
@@ -715,7 +775,7 @@ final class Demods {
                 var I = Double(base.loadUnaligned(fromByteOffset: o, as: Int16.self).littleEndian)
                 var Q = Double(base.loadUnaligned(fromByteOffset: o + 2, as: Int16.self).littleEndian)
                 // The equaliser before the IF filter (see `wfmEq`).
-                if eqActive { wfmEq.step(I, Q); I = wfmEq.lastI; Q = wfmEq.lastQ }
+                if eqActive { wfmEq.step(I, Q, adapt: eqLearns); I = wfmEq.lastI; Q = wfmEq.lastQ }
                 // What the IF filter is handed, so the share it removes is its
                 // own doing: an echo the equaliser cancels lowers the power too.
                 chanSum += I * I + Q * Q
@@ -803,7 +863,7 @@ final class Demods {
             }
         }
         wfmInBandMeanPower = inSamples > 0 ? inBandSum / Double(inSamples) : 0
-        updateEqGate(inBand: inBandSum, channel: chanSum)
+        updateEqGate(inBand: inBandSum, channel: chanSum, samples: inSamples)
         wfmQuietSum = quietSum; wfmQuietCount = totalSum
         return out
     }
@@ -828,7 +888,8 @@ final class Demods {
         var oi = 0
         var inBandSum: Double = 0
         var chanSum: Double = 0
-        let eqActive = wfmEqOn && wfmIfRate > 0 && eqGateOpen
+        let eqActive = wfmEqOn && wfmIfRate > 0
+        let eqLearns = eqGateOpen && eqGateJudged   // see `updateEqGate`
         var quietSum: Double = 0, totalSum: Double = 0
         let quiet = wide && quietReady
 
@@ -839,7 +900,7 @@ final class Demods {
                 var I = Double(base.loadUnaligned(fromByteOffset: o, as: Int16.self).littleEndian)
                 var Q = Double(base.loadUnaligned(fromByteOffset: o + 2, as: Int16.self).littleEndian)
                 // The equaliser before the IF filter (see `wfmEq`).
-                if wide && eqActive { wfmEq.step(I, Q); I = wfmEq.lastI; Q = wfmEq.lastQ }
+                if wide && eqActive { wfmEq.step(I, Q, adapt: eqLearns); I = wfmEq.lastI; Q = wfmEq.lastQ }
                 chanSum += I * I + Q * Q   // what the IF filter is handed (see the stereo path)
                 // Band-limit before the discriminator, or wideband noise clicks
                 // the atan2 output. Passthrough until the rate is known.
@@ -882,7 +943,7 @@ final class Demods {
             }
         }
         wfmInBandMeanPower = inSamples > 0 ? inBandSum / Double(inSamples) : 0
-        updateEqGate(inBand: inBandSum, channel: chanSum)
+        updateEqGate(inBand: inBandSum, channel: chanSum, samples: inSamples)
         wfmQuietSum = quietSum; wfmQuietCount = totalSum
         return out
     }
@@ -1058,7 +1119,7 @@ final class Demods {
     }
 
     /// Another station has other echoes: the equaliser starts from a pass-through.
-    func resetForRetune() { prevI = 0; prevQ = 0; wfmEq.reset() }
+    func resetForRetune() { prevI = 0; prevQ = 0; wfmEq.reset(); restartEqGate() }
 
     func reset() {
         pickPhase = 0
@@ -1074,7 +1135,7 @@ final class Demods {
         for k in 0..<2 { quietBpf[k].reset() }
         for i in 0..<4 { lprLpf[i].reset(); lmrLpf[i].reset() }
         lprNotch.reset(); lmrNotch.reset()
-        wfmEq.reset()
+        wfmEq.reset(); restartEqGate()
         for i in 0..<2 { ssbLpfI[i].reset(); ssbLpfQ[i].reset(); cwLpf[i].reset() }
     }
 }

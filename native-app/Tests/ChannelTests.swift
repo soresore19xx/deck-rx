@@ -423,6 +423,58 @@ func runChannelTests() {
               plan(r, RxMode.wfm).decimation == 1 && withN >= withNoEq - 1,
               String(format: "%.1f with the equaliser vs %.1f without", withN, withNoEq))
     }
+    // The HF+ on USB hands over 4096 samples at a time, and a station whose
+    // envelope ripples - an echo tilting the channel, which every station off
+    // the air has to some degree - holds a different power at the two ends of
+    // so short a packet. The gate compared the power before and after the IF
+    // filter packet by packet; the filter's delay made those two different
+    // stretches of signal, the difference read as power outside the IF, and
+    // on a lone station the gate opened and shut 97 times a second
+    // (2026-12-27, 81.3 MHz at 912 kHz, 3481 times in 36 s). Each time the
+    // equaliser's three samples of delay came into the signal or left it:
+    // crackle, 18 dB of it in the quiet band under the pilot. Long packets
+    // never showed it, so that is the comparison.
+    do {
+        let r = 912_000.0
+        let n = Int(r * 1.5)
+        var iI = [Double](repeating: 0, count: n), iQ = [Double](repeating: 0, count: n)
+        var ph = 0.0
+        for k in 0..<n {
+            ph += 2 * Double.pi * 75_000 * sin(2 * Double.pi * 100 * Double(k) / r) / r
+            iI[k] = cos(ph); iQ[k] = sin(ph)
+        }
+        // 2.2 us behind at -12 dB: the envelope runs from 0.87 to 1.25
+        // across the deviation.
+        let delay = 2, ec = cos(1.2) * 0.25, es = sin(1.2) * 0.25
+        var iq = Data(count: n * 4)
+        iq.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+            let p = raw.bindMemory(to: Int16.self)
+            for k in 0..<n {
+                var I = iI[k], Q = iQ[k]
+                if k >= delay { I += iI[k - delay] * ec - iQ[k - delay] * es; Q += iI[k - delay] * es + iQ[k - delay] * ec }
+                p[k * 2] = Int16((6000 * I).rounded()); p[k * 2 + 1] = Int16((6000 * Q).rounded())
+            }
+        }
+        func sinad(packet: Int) -> Double {
+            let p = plan(r, RxMode.wfm)
+            let ch = Channelizer(); ch.configure(inRate: r, plan: p)
+            let d = Demods()
+            d.setWfmAudioBand(iqRate: p.channelRate)
+            d.setWfmIfBandwidth(iqRate: p.channelRate, cutoffHz: c.fmBandwidthHz / 2)
+            d.setDeemphasis(audioRate: p.audioRate, tau: 50e-6)
+            var o = [Float](), off = 0
+            while off < iq.count {
+                o += d.processWFM(int16IQ: ch.process(iq.subdata(in: off..<min(iq.count, off + packet * 4))),
+                                  decimate: p.audioDecimation)
+                off += packet * 4
+            }
+            return toneSinad(Array(o.dropFirst(Int(p.audioRate * 0.5))), rate: p.audioRate, lo: 50, hi: 15_000, tone: 100)
+        }
+        let short = sinad(packet: 4096), long = sinad(packet: 131_072)
+        print(String(format: "  912 kHz, a lone station with an echo: SINAD %.1f dB in 4096-sample packets, %.1f in 131072-sample ones", short, long))
+        check("a rippling envelope in short packets does not work the equaliser's gate",
+              short >= long - 1, String(format: "%.1f in short packets vs %.1f in long ones", short, long))
+    }
     // It sat after the IF filter until 2026-10-25 and cost 10.6 dB here on
     // average (Demods `wfmEq`); ahead of it, 2.1 dB at 3 kHz were left until
     // the channel filter stopped starting from zeros (Channelizer `primed`).
@@ -442,8 +494,15 @@ func runChannelTests() {
             d.setWfmIfBandwidth(iqRate: r, cutoffHz: c.fmBandwidthHz / 2)
             d.setDeemphasis(audioRate: p.audioRate, tau: 50e-6)
             d.setWfmEqualizer(eq)
-            return toneSinad(d.processWFM(int16IQ: ch.process(iq), decimate: p.audioDecimation),
-                             rate: p.audioRate, lo: 50, hi: 15_000)
+            // In packets: the equaliser learns nothing before its gate has
+            // judged the station, and the gate judges between calls.
+            var o = [Float](), off = 0
+            while off < iq.count {
+                o += d.processWFM(int16IQ: ch.process(iq.subdata(in: off..<min(iq.count, off + 65_536))),
+                                  decimate: p.audioDecimation)
+                off += 65_536
+            }
+            return toneSinad(o, rate: p.audioRate, lo: 50, hi: 15_000)
         }
         let off = sinad(false), on = sinad(true)
         // Thrown, it read 51 dB (2026-10-25); both now sit near the limit of

@@ -82,7 +82,7 @@ type Detect = (d: Demodulator, b: Buffer, dec: number, scale: number) => Int16Ar
 /** The plugin's path: channel stage, then the detector, in 16384-sample packets. */
 function viaChannel(iq: Buffer, iqRate: number, audioDec: number, mode: number, detect: Detect,
                     setup: (d: Demodulator, chRate: number, audioRate: number, wide: boolean) => void,
-                    eq = true): { pcm: Int16Array; audioRate: number } {
+                    eq = true, packetBytes = 65_536): { pcm: Int16Array; audioRate: number } {
   const plan = channelPlan(iqRate, audioDec, mode, mode === 1 ? 250_000 : 12_500, 9_000, 2_400);
   const ch = new Channelizer();
   ch.configure(iqRate, plan);
@@ -90,8 +90,8 @@ function viaChannel(iq: Buffer, iqRate: number, audioDec: number, mode: number, 
   setup(d, plan.channelRate, iqRate / audioDec, mode === 1);
   d.setWfmEqualizer(eq);
   const parts: Int16Array[] = [];
-  for (let o = 0; o < iq.length; o += 65_536) {
-    parts.push(detect(d, ch.process(iq.subarray(o, Math.min(iq.length, o + 65_536))), plan.audioDecimation,
+  for (let o = 0; o < iq.length; o += packetBytes) {
+    parts.push(detect(d, ch.process(iq.subarray(o, Math.min(iq.length, o + packetBytes))), plan.audioDecimation,
                       fmOutputScale(plan.channelRate)));
   }
   const pcm = new Int16Array(parts.reduce((a, p) => a + p.length, 0));
@@ -189,5 +189,25 @@ describe('channel stage, end to end', () => {
     const a = sinad(channelOf(alone.pcm, 0), alone.audioRate, 1000), b = sinad(channelOf(both.pcm, 0), both.audioRate, 1000);
     expect(b).toBeGreaterThan(40);
     expect(b).toBeGreaterThanOrEqual(Math.min(a, 70) - 10);
+  });
+
+  it('WFM: a rippling envelope in short packets does not work the equaliser\'s gate', () => {
+    // native-app's case of 2026-12-27 (Tests/ChannelTests.swift): 912 kHz in
+    // 4096-sample packets, a lone station whose echo makes its envelope
+    // ripple. The gate compared one packet's power before and after the IF
+    // filter; the filter's delay made those two different stretches of
+    // signal, the difference read as power outside the IF, and the gate went
+    // one way or the other at nearly every packet. Each time the equaliser's
+    // three samples of delay came into the signal or left it. Long packets
+    // never showed it, so that is the comparison.
+    const rate = 912_000;
+    const iq = makeIq(rate, 1.5, [{ offset: 0, amp: 0.3, dev: 75_000, fm: (t) => Math.sin(2 * Math.PI * 100 * t) }],
+                      0, { delay: 2.2e-6, gain: 0.25, rot: 1.2 });
+    const mono: Detect = (d, b, dec, sc) => d.processWFM(b, dec, 3000 * sc);
+    const short = viaChannel(iq, rate, 8, 1, mono, wfmSetup, true, 4096 * 4);
+    const long = viaChannel(iq, rate, 8, 1, mono, wfmSetup, true, 131_072 * 4);
+    const s = sinad(channelOf(short.pcm, 0), short.audioRate, 100), l = sinad(channelOf(long.pcm, 0), long.audioRate, 100);
+    expect(l).toBeGreaterThan(40);
+    expect(s).toBeGreaterThanOrEqual(l - 1);
   });
 });

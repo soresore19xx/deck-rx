@@ -211,6 +211,15 @@ rate. Measured 2026-12-27 on a strong station: the line was 22 dB under it.
 Taking it out of that recording took 56 bursts in 33 s out of the audio at
 912 kHz, and with the patch the line is no longer in the stream at any rate.
 
+Most of the crackle on this connection was neither of those, though, and not
+in the library: it was the multipath equaliser's gate, worked by the short
+buffers the HF+ hands over on USB — 2048 samples of channel at 912 kHz, where
+it changed its mind 97 times a second on a station off the air (fixed
+2026-12-27; [architecture.md](architecture.md), the equaliser's entry).
+Measured on the iPad on 81.3 MHz, the quiet band under the pilot against the
+programme: -46 dB before and -61 dB after at 912 kHz, -56 and -66 dB at
+456 kHz.
+
 ## When the SpyServer is on the other segment
 
 A tablet on a wired adapter is usually on a different subnet from its Wi-Fi,

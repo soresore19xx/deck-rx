@@ -93,9 +93,11 @@ export function ifCutoff(hz: number, wide: boolean): number { return Math.max(hz
 export function ifTransition(fc: number): number { return Math.max(5000, fc * 0.25); }
 
 /** The equaliser's gate (Demodulator `updateEqGate`): shut above -26 dB of
- *  power removed by the IF filter, open again below -28 dB. */
+ *  power removed by the IF filter, open again below -28 dB, both powers
+ *  summed over EQ_GATE_SECONDS of signal. */
 const EQ_GATE_CLOSE = Math.pow(10, -26 / 10);
 const EQ_GATE_OPEN = Math.pow(10, -28 / 10);
+const EQ_GATE_SECONDS = 0.1;
 
 export class Demodulator {
   private prevI = 0;
@@ -306,6 +308,7 @@ export class Demodulator {
     this.prevI = 0; this.prevQ = 0;
     // Another station has other echoes; start the equaliser from a pass-through.
     this.wfmEq.reset();
+    this.restartEqGate();
     this.amDc = 0;
     this.amAgcAmp = 0;
     this.amSyncPhase = 0;
@@ -356,6 +359,7 @@ export class Demodulator {
     for (const b of this.amIfLpfQ) b.reset();
     this.wfmIfLpf.reset();
     this.wfmEq.reset();
+    this.restartEqGate();
     for (const b of this.lprLpf) b.reset();
     for (const b of this.lmrLpf) b.reset();
     this.lprNotch.reset();
@@ -773,15 +777,48 @@ export class Demodulator {
    *  equaliser waits while the IF removes more than -26 dB of what it is
    *  handed, and resumes below -28 dB (a lone station measured at most -30.2
    *  dB, a -20 dB neighbour -22 dB). Measured in native-app (Demods.swift
-   *  `updateEqGate`, 2026-10-25). */
+   *  `updateEqGate`, 2026-10-25).
+   *
+   *  The two powers are summed over EQ_GATE_SECONDS of signal before the
+   *  gate judges, however short the buffers: the IF filter's output runs its
+   *  group delay behind its input, so one buffer's two sums cover different
+   *  stretches of signal, and where the envelope ripples (an echo, the very
+   *  thing the equaliser is for) they differ by what happened at the
+   *  buffer's two ends. On 2048-sample buffers a lone station read anything
+   *  up to -21 dB "outside" and the gate went one way or the other 97 times
+   *  a second (native-app, 2026-12-27). What the ends leave does not grow
+   *  with the stretch. And the gate only says whether the equaliser learns:
+   *  the signal goes through it either way (`CmaEqualizer.step`). Stepped
+   *  around while shut and reset on shutting, each change moved the signal
+   *  three samples in time, and that station crackled. */
   private eqGateOpen = true;
-  private updateEqGate(inBand: number, channel: number): void {
-    if (channel <= 0) return;
-    const outside = Math.max(0, 1 - inBand / channel);
-    const wasOpen = this.eqGateOpen;
+  private eqGateChannel = 0;
+  private eqGateInBand = 0;
+  private eqGateSamples = 0;
+  /** The first stretch after a start or a retune is not judged: the filters
+   *  are filling and the tuner is settling, and neither is the channel. */
+  private eqGateSettling = true;
+  /** Nothing is learnt before the channel has been judged once. Left to
+   *  learn on a neighbour the equaliser turns part of it down, the share it
+   *  leaves for the IF filter drops under the gate's level within 0.1 s, and
+   *  the gate never finds out. */
+  private eqGateJudged = false;
+  private updateEqGate(inBand: number, channel: number, samples: number): void {
+    this.eqGateChannel += channel; this.eqGateInBand += inBand; this.eqGateSamples += samples;
+    if (!(this.wfmIfRate > 0) || this.eqGateSamples < EQ_GATE_SECONDS * this.wfmIfRate) return;
+    const all = this.eqGateChannel, kept = this.eqGateInBand;
+    this.eqGateChannel = 0; this.eqGateInBand = 0; this.eqGateSamples = 0;
+    if (this.eqGateSettling) { this.eqGateSettling = false; return; }
+    if (all <= 0) return;
+    const outside = Math.max(0, 1 - kept / all);
     if (this.eqGateOpen && outside > EQ_GATE_CLOSE) this.eqGateOpen = false;
     else if (!this.eqGateOpen && outside < EQ_GATE_OPEN) this.eqGateOpen = true;
-    if (wasOpen && !this.eqGateOpen) this.wfmEq.reset();
+    this.eqGateJudged = true;
+  }
+  /** Another station, or a new start: judged on its own, from an open gate. */
+  private restartEqGate(): void {
+    this.eqGateChannel = 0; this.eqGateInBand = 0; this.eqGateSamples = 0;
+    this.eqGateOpen = true; this.eqGateSettling = true; this.eqGateJudged = false;
   }
 
   /** Multipath equaliser on/off (WFM). On by default. */
@@ -860,7 +897,8 @@ export class Demodulator {
     const beta = 0.001;
     let inBandSumP = 0;
     let chanSumP = 0;
-    const eqActive = this.wfmEqOn && this.wfmIfRate > 0 && this.eqGateOpen;
+    const eqActive = this.wfmEqOn && this.wfmIfRate > 0;
+    const eqLearns = this.eqGateOpen && this.eqGateJudged;   // see `updateEqGate`
     for (let i = 0; i < inSamples; i++) {
       let I = iq.readInt16LE(i * 4);
       let Q = iq.readInt16LE(i * 4 + 2);
@@ -869,7 +907,7 @@ export class Demodulator {
       // trim into L-R: 10.6 dB of separation on a clean signal (native-app,
       // 2026-10-25).
       if (eqActive) {
-        this.wfmEq.step(I, Q);
+        this.wfmEq.step(I, Q, eqLearns);
         I = this.wfmEq.lastI;
         Q = this.wfmEq.lastQ;
       }
@@ -914,7 +952,7 @@ export class Demodulator {
       }
     }
     this.wfmInBandMeanP = inSamples > 0 ? inBandSumP / inSamples : 0;
-    this.updateEqGate(inBandSumP, chanSumP);
+    this.updateEqGate(inBandSumP, chanSumP, inSamples);
     return out;
   }
 
@@ -931,7 +969,8 @@ export class Demodulator {
     const a = this.deempAlpha;
     let inBandSumP = 0;
     let chanSumP = 0;
-    const eqActive = this.wfmEqOn && this.wfmIfRate > 0 && this.eqGateOpen;
+    const eqActive = this.wfmEqOn && this.wfmIfRate > 0;
+    const eqLearns = this.eqGateOpen && this.eqGateJudged;   // see `updateEqGate`
     for (let i = 0; i < inSamples; i++) {
       let I = iq.readInt16LE(i * 4);
       let Q = iq.readInt16LE(i * 4 + 2);
@@ -940,7 +979,7 @@ export class Demodulator {
       // trim into L-R: 10.6 dB of separation on a clean signal (native-app,
       // 2026-10-25).
       if (eqActive) {
-        this.wfmEq.step(I, Q);
+        this.wfmEq.step(I, Q, eqLearns);
         I = this.wfmEq.lastI;
         Q = this.wfmEq.lastQ;
       }
@@ -1083,7 +1122,7 @@ export class Demodulator {
       }
     }
     this.wfmInBandMeanP = inSamples > 0 ? inBandSumP / inSamples : 0;
-    this.updateEqGate(inBandSumP, chanSumP);
+    this.updateEqGate(inBandSumP, chanSumP, inSamples);
     return out;
   }
 

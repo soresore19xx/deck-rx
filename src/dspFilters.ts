@@ -218,6 +218,8 @@ export class CmaEqualizer {
   private spacing = 1;
   private mu = 0;
   private powAlpha = 0;
+  /** How far, per sample, held taps ease back to a pass-through (`step`). */
+  private relax = 0;
   private pow = 0;
   lastI = 0;
   lastQ = 0;
@@ -232,6 +234,7 @@ export class CmaEqualizer {
     const perSample = 500_000 / fs;
     this.mu = 2e-4 * perSample;
     this.powAlpha = Math.min(1, 0.002 * perSample);
+    this.relax = Math.min(1, 1 / (0.01 * fs));   // 10 ms
     this.reset();
   }
 
@@ -244,7 +247,12 @@ export class CmaEqualizer {
     this.lastI = 0; this.lastQ = 0;
   }
 
-  step(iIn: number, qIn: number): void {
+  /** `adapt = false` holds the equaliser without taking it out of the signal:
+   *  its delay (REF taps) stays where it is, and the taps ease back to a
+   *  pass-through instead of learning. Stepping around it instead moved the
+   *  signal three samples in time at every change, which FM hears as a click
+   *  (Demodulator `updateEqGate`). */
+  step(iIn: number, qIn: number, adapt = true): void {
     const len = this.len;
     if (len === 0) { this.lastI = iIn; this.lastQ = qIn; return; }
     const p = iIn * iIn + qIn * qIn;
@@ -273,15 +281,23 @@ export class CmaEqualizer {
       this.lastI = iIn; this.lastQ = qIn;
       return;
     }
-    // w[k] −= µ (|y|² − 1) · y · conj(x[n − k·D])
-    const e = this.mu * (m - 1);
-    const eI = e * yI, eQ = e * yQ;
-    idx = this.head;
-    for (let k = 0; k < CmaEqualizer.TAPS; k++) {
-      const xi = hI[idx], xq = hQ[idx];
-      wI[k] -= eI * xi + eQ * xq;
-      wQ[k] -= eQ * xi - eI * xq;
-      idx -= D; if (idx < 0) idx += len;
+    if (adapt) {
+      // w[k] −= µ (|y|² − 1) · y · conj(x[n − k·D])
+      const e = this.mu * (m - 1);
+      const eI = e * yI, eQ = e * yQ;
+      idx = this.head;
+      for (let k = 0; k < CmaEqualizer.TAPS; k++) {
+        const xi = hI[idx], xq = hQ[idx];
+        wI[k] -= eI * xi + eQ * xq;
+        wQ[k] -= eQ * xi - eI * xq;
+        idx -= D; if (idx < 0) idx += len;
+      }
+    } else {
+      const r = this.relax;
+      for (let k = 0; k < CmaEqualizer.TAPS; k++) {
+        wI[k] -= r * (wI[k] - (k === CmaEqualizer.REF ? 1 : 0));
+        wQ[k] -= r * wQ[k];
+      }
     }
     this.head = this.head + 1 < len ? this.head + 1 : 0;
     this.lastI = yI * scale;

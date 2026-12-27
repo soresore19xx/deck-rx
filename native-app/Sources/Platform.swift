@@ -153,6 +153,21 @@ enum Plat {
         #endif
     }()
 
+    /// Whether this process may write the user's own files (the settings, the
+    /// gain memory, the mono list, the sync state) where the apps keep them.
+    ///
+    /// The apps may. A plain binary built from these sources may not: a test
+    /// runner or a replay tool constructs a `LocalRadio`, and its config's
+    /// `didSet` reaches a `save()`. The test runner has named its own files by
+    /// environment variable since 2026-09-10, when it replaced a working
+    /// `host` with the loopback default. On 2026-12-27 a replay tool run
+    /// without those variables did it again, and took the per-device gains and
+    /// the sync hubs with it. A rule that has to be remembered at every run is
+    /// not a guard, and a binary with no bundle identifier is not the app. A
+    /// file named by its environment variable is the caller's own and is
+    /// always written.
+    static let writesUserFiles = Bundle.main.bundleIdentifier != nil
+
     /// Scratch directory for the status feed and the liveness flag.
     ///
     /// Those two are the front-end's channel to the plugin, which exists only

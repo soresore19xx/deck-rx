@@ -188,6 +188,10 @@ final class SyncClient {
         if let p = ProcessInfo.processInfo.environment["DECK_RX_SYNC_STATE"], !p.isEmpty { return p }
         return Plat.appSupport.appendingPathComponent("deck-rx/sync-state.json").path
     }
+    /// The caller's own file, or the app's own from the app (`Plat.writesUserFiles`).
+    private var mayWriteState: Bool {
+        !(ProcessInfo.processInfo.environment["DECK_RX_SYNC_STATE"] ?? "").isEmpty || Plat.writesUserFiles
+    }
 
     /// Every 30 s from now, the first after 2 s. Again on a later call only
     /// restarts the timer (the iPad calls this on becoming active).
@@ -321,7 +325,7 @@ final class SyncClient {
         }
         state.seq = answer.seq
         state.antennas = true
-        if let d = try? JSONEncoder().encode(state) {
+        if mayWriteState, let d = try? JSONEncoder().encode(state) {
             try? d.write(to: URL(fileURLWithPath: statePath), options: .atomic)
         }
         if !recs.isEmpty || !changed.isEmpty || lastResult != "synced" {

@@ -486,6 +486,11 @@ func runRtlTcpTests() {
     c.selectSource("rtltcp")
     check("and coming back from usb restores that source's",
           c.port == 8890)
+    // The runner itself is a plain binary, not the app: it writes the settings,
+    // the gain memory and the sync state only where an environment variable
+    // names a file (`Plat.writesUserFiles`; run-tests.sh names them all).
+    check("the test runner is not the app and may not write the app's own files",
+          !Plat.writesUserFiles)
     let enc = try? JSONEncoder().encode(c)
     let dec = enc.flatMap { try? JSONDecoder().decode(RadioConfig.self, from: $0) }
     check("the addresses survive a save and load",

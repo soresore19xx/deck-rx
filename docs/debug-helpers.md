@@ -176,10 +176,19 @@ receiver sources into a plain binary, and several of the tests construct a
 `LocalRadio`, whose config saves itself on every change. So the scripts point
 it elsewhere — `export DECK_RX_RECEIVER_CONFIG="$(mktemp -d)/receiver.json"`,
 which `RadioConfig.ownPath` honours, with the gain memory, the station-mono
-file and the sync state beside it. Anything else that links these sources
-outside an app bundle should set them too; otherwise a test run rewrites the
-real `~/Library/Application Support/deck-rx/receiver.json`. To check a runner,
-read `host` out of the real file before and after — it must not move.
+file and the sync state beside it.
+
+Since 2026-12-27 that is no longer the only thing in the way. A binary with
+no bundle identifier is not the app, and it does not write those four files at
+their real paths at all (`Plat.writesUserFiles`); it writes one only where its
+environment variable names a file. Before that, anything else that linked
+these sources outside an app bundle had to set the variables itself, and a
+replay tool run without them rewrote the real
+`~/Library/Application Support/deck-rx/receiver.json` with the defaults. A
+tool that needs to keep settings names its own file. To check a runner, read
+`host` out of the real file before and after — it must not move — or run it
+with `CFFIXED_USER_HOME` pointing at an empty directory and look at what
+appears there.
 
 The plugin's suite (`npm test`) has the same rule. Its harness
 (`test/harness/streamDeckMock.ts`) starts the real plugin entry in a temporary

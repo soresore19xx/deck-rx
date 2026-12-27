@@ -244,16 +244,20 @@ final class GainMemory {
     }
     private var file: File
     private let path: String
+    /// False for a plain binary on the app's own file (`Plat.writesUserFiles`).
+    private let mayWrite: Bool
     private let lock = NSLock()
 
     /// `DECK_RX_GAIN_MEMORY_PATH` redirects it, and the test runner sets it.
     init(path: String? = nil) {
         if let p = path ?? ProcessInfo.processInfo.environment["DECK_RX_GAIN_MEMORY_PATH"], !p.isEmpty {
             self.path = p
+            mayWrite = true
         } else {
             let dir = Plat.appSupport.appendingPathComponent("deck-rx")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             self.path = dir.appendingPathComponent("gain-memory.json").path
+            mayWrite = Plat.writesUserFiles
         }
         if let d = FileManager.default.contents(atPath: self.path),
            let f = try? JSONDecoder().decode(File.self, from: d) {
@@ -338,6 +342,7 @@ final class GainMemory {
 
     /// Atomic; a lost write costs one more search, nothing else.
     private func write() {
+        guard mayWrite else { return }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let d = try? enc.encode(file) else { return }
@@ -359,16 +364,20 @@ final class StationMono {
     }
     private var file: File
     private let path: String
+    /// False for a plain binary on the app's own file (`Plat.writesUserFiles`).
+    private let mayWrite: Bool
     private let lock = NSLock()
 
     /// `DECK_RX_STATION_MONO_PATH` redirects it, and the test runner sets it.
     init(path: String? = nil) {
         if let p = path ?? ProcessInfo.processInfo.environment["DECK_RX_STATION_MONO_PATH"], !p.isEmpty {
             self.path = p
+            mayWrite = true
         } else {
             let dir = Plat.appSupport.appendingPathComponent("deck-rx")
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             self.path = dir.appendingPathComponent("station-mono.json").path
+            mayWrite = Plat.writesUserFiles
         }
         if let d = FileManager.default.contents(atPath: self.path),
            let f = try? JSONDecoder().decode(File.self, from: d) {
@@ -425,6 +434,7 @@ final class StationMono {
     /// disk, and the audio, already short of time on a wide IQ, ran dry.
     private let writer = DispatchQueue(label: "deckrx.stationmono.write")
     private func write(_ f: File) {
+        guard mayWrite else { return }
         let path = self.path
         writer.async {
             let enc = JSONEncoder()

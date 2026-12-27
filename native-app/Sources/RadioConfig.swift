@@ -569,6 +569,11 @@ struct RadioConfig: Codable, Equatable {
         return dir.appendingPathComponent("receiver.json").path
     }()
 
+    /// Whether `ownPath` is a file the caller named, which is the caller's to
+    /// write whatever this process is (`Plat.writesUserFiles`).
+    private static let ownPathIsCallers =
+        !(ProcessInfo.processInfo.environment["DECK_RX_RECEIVER_CONFIG"] ?? "").isEmpty
+
     private static var pluginPath: String {
         Receiver.pluginDir.appendingPathComponent("config.json").path
     }
@@ -661,6 +666,7 @@ struct RadioConfig: Codable, Equatable {
     /// Best-effort. Losing a setting is worth less than crashing on a full disk
     /// or a read-only home.
     func save() {
+        guard Self.ownPathIsCallers || Plat.writesUserFiles else { return }
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let d = try? e.encode(self) else { return }

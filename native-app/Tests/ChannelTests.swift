@@ -330,7 +330,12 @@ func runChannelTests() {
     section("multipath equaliser: costs a clean signal nothing, cleans an echo")
     // The composite and echo of test/wfmMultipath.test.ts: left-only tone,
     // Zenith-GE pilot and subcarrier, an 8.8 us echo at -10 dB.
-    func eqRun(tone: Double, echo: Bool, eq: Bool) -> (leak: Double, band: Double) {
+    func eqRun(tone: Double, echo: Bool, eq: Bool, noise: Double = 0) -> (leak: Double, band: Double) {
+        var seed: UInt64 = 0x1227
+        func rnd() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(Int64(bitPattern: seed >> 11)) / Double(1 << 53) - 0.5
+        }
         let n = Int(iqRate * 1.5)
         var iI = [Double](repeating: 0, count: n), iQ = [Double](repeating: 0, count: n)
         var ph = 0.0
@@ -349,6 +354,7 @@ func runChannelTests() {
             for k in 0..<n {
                 var I = iI[k], Q = iQ[k]
                 if k >= delay { I += iI[k - delay] * ec - iQ[k - delay] * es; Q += iI[k - delay] * es + iQ[k - delay] * ec }
+                if noise > 0 { I += noise * rnd(); Q += noise * rnd() }
                 p[k * 2] = Int16((6000 * I).rounded()); p[k * 2 + 1] = Int16((6000 * Q).rounded())
             }
         }
@@ -386,6 +392,16 @@ func runChannelTests() {
         check("the equaliser cleans a \(Int(tone)) Hz tone's echo by 15 dB or more", eOn.band >= eOff.band + 15,
               String(format: "%.1f vs %.1f", eOn.band, eOff.band))
     }
+    // A weak station's noise past the IF filter is power the filter takes away
+    // too, and the gate took it for a neighbour: with this much (a fiftieth of
+    // the channel's power, -20 dB) the equaliser never ran, and the echo's
+    // damage stayed at 20 dB. Noise lies on both sides of the channel alike.
+    do {
+        let nOff = eqRun(tone: 1000, echo: true, eq: false, noise: 1.0), nOn = eqRun(tone: 1000, echo: true, eq: true, noise: 1.0)
+        print(String(format: "  1000 Hz in noise: echo: right-channel damage %.1f off / %.1f on dB below the tone", nOff.band, nOn.band))
+        check("noise past the IF filter does not hold the equaliser back", nOn.band >= nOff.band + 5,
+              String(format: "%.1f vs %.1f", nOn.band, nOff.band))
+    }
     // At the HF+'s 456 kHz there is nothing to decimate, and a neighbour 200
     // kHz off is inside the IQ. The equaliser sits ahead of the IF filter, so
     // the channel filter has to stay even then, or the neighbour reaches it.
@@ -422,6 +438,14 @@ func runChannelTests() {
         check("at 456 kHz a +200 kHz neighbour costs the equaliser nothing",
               plan(r, RxMode.wfm).decimation == 1 && withN >= withNoEq - 1,
               String(format: "%.1f with the equaliser vs %.1f without", withN, withNoEq))
+        // One on each side at the same level leans neither way, as noise does
+        // not; what gives the pair away is how much of the channel they are.
+        let upper = TestCarrier(offset: 200_000, amp: 0.095, dev: 75_000, fm: { t in sin(2 * Double.pi * 2700 * t) })
+        let lower = TestCarrier(offset: -200_000, amp: 0.095, dev: 75_000, fm: { t in sin(2 * Double.pi * 3100 * t) })
+        let pair = sinad([wanted, upper, lower]), pairNoEq = sinad([wanted, upper, lower], eq: false)
+        print(String(format: "  456 kHz: SINAD %.1f dB with a neighbour on each side at -10 dB, %.1f with them and no equaliser", pair, pairNoEq))
+        check("a neighbour on each side is not taken for noise", pair >= pairNoEq - 1,
+              String(format: "%.1f with the equaliser vs %.1f without", pair, pairNoEq))
     }
     // The HF+ on USB hands over 4096 samples at a time, and a station whose
     // envelope ripples - an echo tilting the channel, which every station off

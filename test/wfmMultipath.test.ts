@@ -27,13 +27,17 @@ function composite(rate: number, seconds: number, left: number): { i: Float64Arr
   return { i, q };
 }
 
-/** Adds one echo, `delay` samples late, `gain` as large, turned by `rot` rad. */
-function withEcho(s: { i: Float64Array; q: Float64Array }, delay: number, gain: number, rot: number): Buffer {
+/** Adds one echo, `delay` samples late, `gain` as large, turned by `rot` rad,
+ *  and white noise `noise` wide (the station's amplitude is 1). */
+function withEcho(s: { i: Float64Array; q: Float64Array }, delay: number, gain: number, rot: number, noise = 0): Buffer {
   const n = s.i.length;
   const b = Buffer.alloc(n * 4);
   const c = Math.cos(rot) * gain, d = Math.sin(rot) * gain;
+  let seed = 0x1227;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 - 0.5; };
   for (let k = 0; k < n; k++) {
     let I = s.i[k], Q = s.q[k];
+    if (noise > 0) { I += noise * rnd(); Q += noise * rnd(); }
     if (k >= delay) {
       const ei = s.i[k - delay], eq = s.q[k - delay];
       I += ei * c - eq * d;
@@ -114,6 +118,18 @@ describe('WFM multipath equaliser', () => {
     expect(20 * Math.log10(sideOn / sideOff)).toBeLessThan(-15);
     expect(20 * Math.log10(sideOn / progOn)).toBeLessThan(-35);
     expect(tone(on.pcm, 0, 1000, on.audioRate, skip)).toBeGreaterThan(tone(on.pcm, 1, 1000, on.audioRate, skip));
+  });
+
+  it('is not held back by a weak station\'s noise', () => {
+    // Noise past the IF filter is power the filter takes away too, and the
+    // equaliser's gate took it for a neighbour: with this much (-20 dB of the
+    // channel) it never ran and the echo's damage stayed (2026-12-27, 80.0
+    // MHz: 5 to 6 dB of noise under the pilot). Noise lies on both sides of
+    // the channel alike; a neighbour does not (`updateEqGate`).
+    const noisy = withEcho(composite(rate, 1.5, 1000), 8, 0.3, 1.2, 0.3);
+    const off = decode(rate, noisy, 2, false), on = decode(rate, noisy, 2, true);
+    const skip = Math.round(off.audioRate * skipS);
+    expect(20 * Math.log10(residual(on.pcm, 1, skip) / residual(off.pcm, 1, skip))).toBeLessThan(-8);
   });
 
   it('leaves a clean signal as it was', () => {

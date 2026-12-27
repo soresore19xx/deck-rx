@@ -191,6 +191,23 @@ describe('channel stage, end to end', () => {
     expect(b).toBeGreaterThanOrEqual(Math.min(a, 70) - 10);
   });
 
+  it('WFM: a neighbour on each side is not taken for noise', () => {
+    // The gate tells a neighbour from a weak station's noise by its side
+    // (demodulator.ts `updateEqGate`): noise lies on both sides of the channel
+    // alike. So do two neighbours at one level, and what gives those away is
+    // how much of the channel they are.
+    const rate = 456_000;
+    const want: Carrier = { offset: 0, amp: 0.3, dev: 75_000, fm: (t) => Math.sin(2 * Math.PI * 1000 * t) / 2 };
+    const upper: Carrier = { offset: 200_000, amp: 0.095, dev: 75_000, fm: (t) => Math.sin(2 * Math.PI * 2700 * t) };
+    const lower: Carrier = { offset: -200_000, amp: 0.095, dev: 75_000, fm: (t) => Math.sin(2 * Math.PI * 3100 * t) };
+    const mono: Detect = (d, b, dec, sc) => d.processWFM(b, dec, 3000 * sc);
+    const iq = makeIq(rate, 0.6, [want, upper, lower]);
+    const on = viaChannel(iq, rate, 4, 1, mono, wfmSetup), off = viaChannel(iq, rate, 4, 1, mono, wfmSetup, false);
+    const a = sinad(channelOf(on.pcm, 0), on.audioRate, 1000), b = sinad(channelOf(off.pcm, 0), off.audioRate, 1000);
+    expect(b).toBeGreaterThan(40);
+    expect(a).toBeGreaterThanOrEqual(b - 1);
+  });
+
   it('WFM: a rippling envelope in short packets does not work the equaliser\'s gate', () => {
     // native-app's case of 2026-12-27 (Tests/ChannelTests.swift): 912 kHz in
     // 4096-sample packets, a lone station whose echo makes its envelope

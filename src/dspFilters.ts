@@ -95,6 +95,8 @@ export class ComplexFirLpf {
   private bufQ: Float64Array = new Float64Array(0);
   private head = 0;
   private N = 0;
+  /** Taps in the filter; its group delay is (tapCount - 1) / 2 samples. */
+  get tapCount(): number { return this.N; }
   /** Most recent filtered I sample, populated by step(). */
   lastI = 0;
   /** Most recent filtered Q sample, populated by step(). */

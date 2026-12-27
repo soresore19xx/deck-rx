@@ -553,10 +553,22 @@ final class Demods {
     /// Share of the channel's power the IF filter took away, over the last
     /// `eqGateSeconds` the gate judged.
     private(set) var wfmOutsideShare: Double = 0
+    /// How far what the IF filter took away leans to one side of the channel,
+    /// as a share of the channel's power, over the same stretch.
+    private(set) var wfmOutsideLean: Double = 0
     private var eqGateOpen = true
     private var eqGateChannel: Double = 0
     private var eqGateInBand: Double = 0
+    private var eqGateTilt: Double = 0
     private var eqGateSamples = 0
+    /// The channel side of those sums for the last samples of a buffer, which
+    /// the IF filter's output only reaches in the next one (`eqGateDelay`).
+    private var eqGateTailPower: Double = 0
+    private var eqGateTailTilt: Double = 0
+    private var eqGatePrevI: Double = 0
+    private var eqGatePrevQ: Double = 0
+    /// The IF filter's group delay, in samples.
+    private var eqGateDelay: Int { max(0, (wfmIf.tapCount - 1) / 2) }
     /// The first stretch after a start or a retune is not judged: the filters
     /// are filling and the tuner is settling, and neither is the channel.
     private var eqGateSettling = true
@@ -596,21 +608,50 @@ final class Demods {
     /// and the gate never finds out (a neighbour at the same level 200 kHz
     /// off: -12 dB on the first 36 ms, -28 dB over the next 108 with the
     /// equaliser learning).
-    private func updateEqGate(inBand: Double, channel: Double, samples: Int) {
-        eqGateChannel += channel; eqGateInBand += inBand; eqGateSamples += samples
+    ///
+    /// Noise is not a neighbour. A weak station's noise past the IF filter is
+    /// power the filter takes away too, and the share alone shut the gate on
+    /// it: on 80.0 MHz the share read -15 to -18 dB with no station near, the
+    /// equaliser never ran, and with the gate held open the same recordings
+    /// came out 5 to 6 dB quieter under the pilot (2026-12-27; a clean station
+    /// with noise added to the same share lost 0.2 dB at most). What tells
+    /// them apart is the side: noise lies on both sides of the channel alike,
+    /// a neighbour on one. The imaginary part of the lag-1 product, summed, is
+    /// the power weighted by the sine of its frequency, so the channel's sum
+    /// less the IF output's is that of what the filter removed: nothing for
+    /// noise, most of its power for a station on one side (200 kHz off at 456
+    /// kHz it reads 1 dB under the share). The gate judges that, and the bare
+    /// share only where it is so large that nothing is left to equalise - a
+    /// neighbour on each side cancels in the first and shows in the second.
+    /// A real receiver's noise is not quite even either (-27 dB of lean under
+    /// -18 dB of share on one recording), so the lean also has to be a fair
+    /// part of the share: a neighbour that does not stand out of the noise is
+    /// let be.
+    /// The channel's sums are held back by the filter's group delay, so both
+    /// cover the same stretch: the wanted station's own lean swings with its
+    /// modulation and would not cancel otherwise.
+    private func updateEqGate(inBand: Double, channel: Double, tilt: Double, samples: Int) {
+        eqGateChannel += channel; eqGateInBand += inBand; eqGateTilt += tilt; eqGateSamples += samples
         guard wfmIfRate > 0, Double(eqGateSamples) >= Self.eqGateSeconds * wfmIfRate else { return }
-        let all = eqGateChannel, kept = eqGateInBand
-        eqGateChannel = 0; eqGateInBand = 0; eqGateSamples = 0
+        let all = eqGateChannel, kept = eqGateInBand, lean = abs(eqGateTilt)
+        eqGateChannel = 0; eqGateInBand = 0; eqGateTilt = 0; eqGateSamples = 0
         if eqGateSettling { eqGateSettling = false; return }
         guard all > 0 else { return }
         wfmOutsideShare = max(0, 1 - kept / all)
-        if eqGateOpen, wfmOutsideShare > Self.eqGateClose { eqGateOpen = false }
-        else if !eqGateOpen, wfmOutsideShare < Self.eqGateOpen { eqGateOpen = true }
+        wfmOutsideLean = lean / all
+        if eqGateOpen {
+            let neighbour = wfmOutsideLean > Self.eqGateClose && wfmOutsideLean > wfmOutsideShare * Self.eqGateOneSided
+            if neighbour || wfmOutsideShare > Self.eqGateFlood { eqGateOpen = false }
+        } else {
+            let neighbour = wfmOutsideLean > Self.eqGateOpen && wfmOutsideLean > wfmOutsideShare * Self.eqGateOneSidedOver
+            if !neighbour, wfmOutsideShare < Self.eqGateFloodOver { eqGateOpen = true }
+        }
         eqGateJudged = true
     }
     /// Another station, or a new start: judged on its own, from an open gate.
     private func restartEqGate() {
-        eqGateChannel = 0; eqGateInBand = 0; eqGateSamples = 0
+        eqGateChannel = 0; eqGateInBand = 0; eqGateTilt = 0; eqGateSamples = 0
+        eqGateTailPower = 0; eqGateTailTilt = 0; eqGatePrevI = 0; eqGatePrevQ = 0
         eqGateOpen = true; eqGateSettling = true; eqGateJudged = false
     }
     static let eqGateSeconds = 0.1
@@ -619,8 +660,19 @@ final class Demods {
     /// 15 kHz, an 8.8 µs echo, or noise down to 28 dB SNR — and a neighbour
     /// 200 kHz off lifts that to -22 dB at -20 dB, -12 dB at -10 dB. Shut
     /// above -26 dB, open again below -28: both clear of the lone station.
-    static let eqGateClose = pow(10, -26.0 / 10)
-    static let eqGateOpen = pow(10, -28.0 / 10)
+    /// Since 2026-12-27 these are levels of the lean, which reads 1 to 3 dB
+    /// under the share for a neighbour on one side: -28 and -30 dB.
+    static let eqGateClose = pow(10, -28.0 / 10)
+    static let eqGateOpen = pow(10, -30.0 / 10)
+    /// The bare share shuts the gate above -12 dB and lets it open under -14:
+    /// a neighbour at -10 dB on each side reads -10.6 dB, the noisiest station
+    /// the equaliser was seen to help -15 dB.
+    static let eqGateFlood = pow(10, -12.0 / 10)
+    static let eqGateFloodOver = pow(10, -14.0 / 10)
+    /// The lean as a part of the share: a quarter or more is a neighbour (one
+    /// station alone reads 0.7 to 0.8, the unevenest noise seen 0.12).
+    static let eqGateOneSided = 0.25
+    static let eqGateOneSidedOver = 0.18
 
     /// How quiet the WFM discriminator is: its power in 66-84 kHz, above
     /// everything a broadcast carries (L-R ends at 53 kHz, RDS at 59.4), and
@@ -762,7 +814,13 @@ final class Demods {
         var out = [Float](repeating: 0, count: outSamples * 2)
         var oi = 0
         var inBandSum: Double = 0
-        var chanSum: Double = 0
+        var inBandTilt: Double = 0
+        // The gate's sums on the channel side (see `updateEqGate`): the last
+        // samples of this buffer go to the next one's.
+        var chanSum = eqGateTailPower, chanTilt = eqGateTailTilt
+        var tailSum: Double = 0, tailTilt: Double = 0
+        var chanI = eqGatePrevI, chanQ = eqGatePrevQ
+        let gateSplit = max(0, inSamples - eqGateDelay)
         let eqActive = wfmEqOn && wfmIfRate > 0
         let eqLearns = eqGateOpen && eqGateJudged   // see `updateEqGate`
         var quietSum: Double = 0, totalSum: Double = 0
@@ -778,11 +836,14 @@ final class Demods {
                 if eqActive { wfmEq.step(I, Q, adapt: eqLearns); I = wfmEq.lastI; Q = wfmEq.lastQ }
                 // What the IF filter is handed, so the share it removes is its
                 // own doing: an echo the equaliser cancels lowers the power too.
-                chanSum += I * I + Q * Q
+                if i < gateSplit { chanSum += I * I + Q * Q; chanTilt += Q * chanI - I * chanQ }
+                else { tailSum += I * I + Q * Q; tailTilt += Q * chanI - I * chanQ }
+                chanI = I; chanQ = Q
                 if wfmIfRate > 0 { wfmIf.step(I, Q); I = wfmIf.lastI; Q = wfmIf.lastQ }
                 inBandSum += I * I + Q * Q
                 let denom = I * prevI + Q * prevQ
                 let numer = Q * prevI - I * prevQ
+                inBandTilt += numer
                 var demod: Double = 0
                 if abs(denom) + abs(numer) > 1 { demod = atan2(numer, denom) }
                 prevI = I
@@ -863,7 +924,8 @@ final class Demods {
             }
         }
         wfmInBandMeanPower = inSamples > 0 ? inBandSum / Double(inSamples) : 0
-        updateEqGate(inBand: inBandSum, channel: chanSum, samples: inSamples)
+        eqGateTailPower = tailSum; eqGateTailTilt = tailTilt; eqGatePrevI = chanI; eqGatePrevQ = chanQ
+        updateEqGate(inBand: inBandSum, channel: chanSum, tilt: chanTilt - inBandTilt, samples: inSamples)
         wfmQuietSum = quietSum; wfmQuietCount = totalSum
         return out
     }
@@ -887,7 +949,11 @@ final class Demods {
         var out = [Float](repeating: 0, count: outSamples)
         var oi = 0
         var inBandSum: Double = 0
-        var chanSum: Double = 0
+        var inBandTilt: Double = 0
+        var chanSum = eqGateTailPower, chanTilt = eqGateTailTilt   // see the stereo path
+        var tailSum: Double = 0, tailTilt: Double = 0
+        var chanI = eqGatePrevI, chanQ = eqGatePrevQ
+        let gateSplit = max(0, inSamples - eqGateDelay)
         let eqActive = wfmEqOn && wfmIfRate > 0
         let eqLearns = eqGateOpen && eqGateJudged   // see `updateEqGate`
         var quietSum: Double = 0, totalSum: Double = 0
@@ -901,7 +967,10 @@ final class Demods {
                 var Q = Double(base.loadUnaligned(fromByteOffset: o + 2, as: Int16.self).littleEndian)
                 // The equaliser before the IF filter (see `wfmEq`).
                 if wide && eqActive { wfmEq.step(I, Q, adapt: eqLearns); I = wfmEq.lastI; Q = wfmEq.lastQ }
-                chanSum += I * I + Q * Q   // what the IF filter is handed (see the stereo path)
+                // What the IF filter is handed (see the stereo path).
+                if i < gateSplit { chanSum += I * I + Q * Q; chanTilt += Q * chanI - I * chanQ }
+                else { tailSum += I * I + Q * Q; tailTilt += Q * chanI - I * chanQ }
+                chanI = I; chanQ = Q
                 // Band-limit before the discriminator, or wideband noise clicks
                 // the atan2 output. Passthrough until the rate is known.
                 if wfmIfRate > 0 {
@@ -912,6 +981,7 @@ final class Demods {
                 inBandSum += I * I + Q * Q
                 let denom = I * prevI + Q * prevQ
                 let numer = Q * prevI - I * prevQ
+                inBandTilt += numer
                 var r: Double = 0
                 if abs(denom) + abs(numer) > 1 { r = atan2(numer, denom) }
                 prevI = I
@@ -943,7 +1013,8 @@ final class Demods {
             }
         }
         wfmInBandMeanPower = inSamples > 0 ? inBandSum / Double(inSamples) : 0
-        updateEqGate(inBand: inBandSum, channel: chanSum, samples: inSamples)
+        eqGateTailPower = tailSum; eqGateTailTilt = tailTilt; eqGatePrevI = chanI; eqGatePrevQ = chanQ
+        updateEqGate(inBand: inBandSum, channel: chanSum, tilt: chanTilt - inBandTilt, samples: inSamples)
         wfmQuietSum = quietSum; wfmQuietCount = totalSum
         return out
     }

@@ -336,7 +336,8 @@ width is a display setting that costs the audio nothing:
 The rate is the IQ rate over the largest whole divisor that stays above that.
 WFM then drops to about 48 kHz for the output; the others are at their audio
 rate already. The multipath equaliser pauses while a neighbouring station is
-in the channel, since it assumes a single signal.
+in the channel, since it assumes a single signal; a weak station's noise,
+which lies on both sides of the channel alike, does not pause it.
 
 `native-app/run-quality.sh` measures every mode through the receiver at the
 HF+'s and the V4's IQ rates — alone, with a neighbour, an echo, a weak signal

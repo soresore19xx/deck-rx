@@ -92,11 +92,21 @@ export function ifCutoff(hz: number, wide: boolean): number { return Math.max(hz
 /** The FM IF FIR's transition band: 25 % of the cutoff, at least 5 kHz. */
 export function ifTransition(fc: number): number { return Math.max(5000, fc * 0.25); }
 
-/** The equaliser's gate (Demodulator `updateEqGate`): shut above -26 dB of
- *  power removed by the IF filter, open again below -28 dB, both powers
- *  summed over EQ_GATE_SECONDS of signal. */
-const EQ_GATE_CLOSE = Math.pow(10, -26 / 10);
-const EQ_GATE_OPEN = Math.pow(10, -28 / 10);
+/** The equaliser's gate (Demodulator `updateEqGate`), judged on
+ *  EQ_GATE_SECONDS of signal. What the IF filter removed is a neighbour where
+ *  it leans to one side of the channel: shut above -28 dB of lean, open again
+ *  below -30 (it reads 1 to 3 dB under the removed share for one station),
+ *  and only where the lean is a quarter of that share or more (under 0.18 to
+ *  open): one station alone reads 0.7 to 0.8, the unevenest noise seen 0.12.
+ *  Whatever its side, more than -12 dB removed shuts it too (open again
+ *  below -14): a neighbour at -10 dB on each side reads -10.6 dB, the
+ *  noisiest station the equaliser was seen to help -15 dB. */
+const EQ_GATE_CLOSE = Math.pow(10, -28 / 10);
+const EQ_GATE_OPEN = Math.pow(10, -30 / 10);
+const EQ_GATE_ONE_SIDED = 0.25;
+const EQ_GATE_ONE_SIDED_OVER = 0.18;
+const EQ_GATE_FLOOD = Math.pow(10, -12 / 10);
+const EQ_GATE_FLOOD_OVER = Math.pow(10, -14 / 10);
 const EQ_GATE_SECONDS = 0.1;
 
 export class Demodulator {
@@ -794,7 +804,14 @@ export class Demodulator {
   private eqGateOpen = true;
   private eqGateChannel = 0;
   private eqGateInBand = 0;
+  private eqGateTilt = 0;
   private eqGateSamples = 0;
+  /** The channel side of those sums for the last samples of a buffer, which
+   *  the IF filter's output only reaches in the next one (its group delay). */
+  private eqGateTailP = 0;
+  private eqGateTailTilt = 0;
+  private eqGatePrevI = 0;
+  private eqGatePrevQ = 0;
   /** The first stretch after a start or a retune is not judged: the filters
    *  are filling and the tuner is settling, and neither is the channel. */
   private eqGateSettling = true;
@@ -803,21 +820,47 @@ export class Demodulator {
    *  leaves for the IF filter drops under the gate's level within 0.1 s, and
    *  the gate never finds out. */
   private eqGateJudged = false;
-  private updateEqGate(inBand: number, channel: number, samples: number): void {
-    this.eqGateChannel += channel; this.eqGateInBand += inBand; this.eqGateSamples += samples;
+  /** Noise is not a neighbour. A weak station's noise past the IF filter is
+   *  power the filter takes away too, and the share alone shut the gate on
+   *  it: on 80.0 MHz it read -15 to -18 dB with no station near, the equaliser
+   *  never ran, and with the gate held open the same recordings came out 5 to
+   *  6 dB quieter under the pilot (2026-12-27, native-app; a clean station
+   *  with noise added to the same share lost 0.2 dB at most). What tells them
+   *  apart is the side: noise lies on both sides of the channel alike, a
+   *  neighbour on one. The imaginary part of the lag-1 product, summed, is
+   *  the power weighted by the sine of its frequency, so the channel's sum
+   *  less the IF output's (`tilt`) is that of what the filter removed:
+   *  nothing for noise, most of its power for a station on one side. The gate
+   *  judges that lean, and the bare share only where it is so large that
+   *  nothing is left to equalise - a neighbour on each side cancels in the
+   *  first and shows in the second. A real receiver's noise is not quite even
+   *  either, so the lean also has to be a fair part of the share: a neighbour
+   *  that does not stand out of the noise is let be. The channel's sums are
+   *  held back by the filter's group delay, so both cover the same stretch:
+   *  the wanted station's own lean swings with its modulation and would not
+   *  cancel otherwise. */
+  private updateEqGate(inBand: number, channel: number, tilt: number, samples: number): void {
+    this.eqGateChannel += channel; this.eqGateInBand += inBand; this.eqGateTilt += tilt; this.eqGateSamples += samples;
     if (!(this.wfmIfRate > 0) || this.eqGateSamples < EQ_GATE_SECONDS * this.wfmIfRate) return;
-    const all = this.eqGateChannel, kept = this.eqGateInBand;
-    this.eqGateChannel = 0; this.eqGateInBand = 0; this.eqGateSamples = 0;
+    const all = this.eqGateChannel, kept = this.eqGateInBand, leanP = Math.abs(this.eqGateTilt);
+    this.eqGateChannel = 0; this.eqGateInBand = 0; this.eqGateTilt = 0; this.eqGateSamples = 0;
     if (this.eqGateSettling) { this.eqGateSettling = false; return; }
     if (all <= 0) return;
     const outside = Math.max(0, 1 - kept / all);
-    if (this.eqGateOpen && outside > EQ_GATE_CLOSE) this.eqGateOpen = false;
-    else if (!this.eqGateOpen && outside < EQ_GATE_OPEN) this.eqGateOpen = true;
+    const lean = leanP / all;
+    if (this.eqGateOpen) {
+      const neighbour = lean > EQ_GATE_CLOSE && lean > outside * EQ_GATE_ONE_SIDED;
+      if (neighbour || outside > EQ_GATE_FLOOD) this.eqGateOpen = false;
+    } else {
+      const neighbour = lean > EQ_GATE_OPEN && lean > outside * EQ_GATE_ONE_SIDED_OVER;
+      if (!neighbour && outside < EQ_GATE_FLOOD_OVER) this.eqGateOpen = true;
+    }
     this.eqGateJudged = true;
   }
   /** Another station, or a new start: judged on its own, from an open gate. */
   private restartEqGate(): void {
-    this.eqGateChannel = 0; this.eqGateInBand = 0; this.eqGateSamples = 0;
+    this.eqGateChannel = 0; this.eqGateInBand = 0; this.eqGateTilt = 0; this.eqGateSamples = 0;
+    this.eqGateTailP = 0; this.eqGateTailTilt = 0; this.eqGatePrevI = 0; this.eqGatePrevQ = 0;
     this.eqGateOpen = true; this.eqGateSettling = true; this.eqGateJudged = false;
   }
 
@@ -896,7 +939,13 @@ export class Demodulator {
     const a = this.deempAlpha;
     const beta = 0.001;
     let inBandSumP = 0;
-    let chanSumP = 0;
+    let inBandTilt = 0;
+    // The gate's sums on the channel side (see `updateEqGate`): the last
+    // samples of this buffer go to the next one's.
+    let chanSumP = this.eqGateTailP, chanTilt = this.eqGateTailTilt;
+    let tailSumP = 0, tailTilt = 0;
+    let chanI = this.eqGatePrevI, chanQ = this.eqGatePrevQ;
+    const gateSplit = Math.max(0, inSamples - Math.max(0, (this.wfmIfLpf.tapCount - 1) >> 1));
     const eqActive = this.wfmEqOn && this.wfmIfRate > 0;
     const eqLearns = this.eqGateOpen && this.eqGateJudged;   // see `updateEqGate`
     for (let i = 0; i < inSamples; i++) {
@@ -911,7 +960,9 @@ export class Demodulator {
         I = this.wfmEq.lastI;
         Q = this.wfmEq.lastQ;
       }
-      chanSumP += I * I + Q * Q;
+      if (i < gateSplit) { chanSumP += I * I + Q * Q; chanTilt += Q * chanI - I * chanQ; }
+      else { tailSumP += I * I + Q * Q; tailTilt += Q * chanI - I * chanQ; }
+      chanI = I; chanQ = Q;
       // Complex IF LPF — bandlimit IQ to ±90 kHz before the discriminator
       // so wide-band noise can't click the atan2 output. No-op (passthrough)
       // when the filters haven't been configured yet (iqRate unknown).
@@ -923,6 +974,7 @@ export class Demodulator {
       inBandSumP += I * I + Q * Q;
       const denom = I * this.prevI + Q * this.prevQ;
       const numer = Q * this.prevI - I * this.prevQ;
+      inBandTilt += numer;
       let r = 0;
       if (Math.abs(denom) + Math.abs(numer) > 1) r = Math.atan2(numer, denom);
       this.prevI = I;
@@ -952,7 +1004,8 @@ export class Demodulator {
       }
     }
     this.wfmInBandMeanP = inSamples > 0 ? inBandSumP / inSamples : 0;
-    this.updateEqGate(inBandSumP, chanSumP, inSamples);
+    this.eqGateTailP = tailSumP; this.eqGateTailTilt = tailTilt; this.eqGatePrevI = chanI; this.eqGatePrevQ = chanQ;
+    this.updateEqGate(inBandSumP, chanSumP, chanTilt - inBandTilt, inSamples);
     return out;
   }
 
@@ -968,7 +1021,13 @@ export class Demodulator {
     let oi = 0;
     const a = this.deempAlpha;
     let inBandSumP = 0;
-    let chanSumP = 0;
+    let inBandTilt = 0;
+    // The gate's sums on the channel side (see `updateEqGate`): the last
+    // samples of this buffer go to the next one's.
+    let chanSumP = this.eqGateTailP, chanTilt = this.eqGateTailTilt;
+    let tailSumP = 0, tailTilt = 0;
+    let chanI = this.eqGatePrevI, chanQ = this.eqGatePrevQ;
+    const gateSplit = Math.max(0, inSamples - Math.max(0, (this.wfmIfLpf.tapCount - 1) >> 1));
     const eqActive = this.wfmEqOn && this.wfmIfRate > 0;
     const eqLearns = this.eqGateOpen && this.eqGateJudged;   // see `updateEqGate`
     for (let i = 0; i < inSamples; i++) {
@@ -983,7 +1042,9 @@ export class Demodulator {
         I = this.wfmEq.lastI;
         Q = this.wfmEq.lastQ;
       }
-      chanSumP += I * I + Q * Q;
+      if (i < gateSplit) { chanSumP += I * I + Q * Q; chanTilt += Q * chanI - I * chanQ; }
+      else { tailSumP += I * I + Q * Q; tailTilt += Q * chanI - I * chanQ; }
+      chanI = I; chanQ = Q;
       // Complex IF LPF — bandlimit IQ to ±90 kHz before the discriminator
       // so wide-band noise can't click the atan2 output. No-op (passthrough)
       // when the filters haven't been configured yet (iqRate unknown).
@@ -995,6 +1056,7 @@ export class Demodulator {
       inBandSumP += I * I + Q * Q;
       const denom = I * this.prevI + Q * this.prevQ;
       const numer = Q * this.prevI - I * this.prevQ;
+      inBandTilt += numer;
       let demod = 0;
       if (Math.abs(denom) + Math.abs(numer) > 1) demod = Math.atan2(numer, denom);
       this.prevI = I;
@@ -1122,7 +1184,8 @@ export class Demodulator {
       }
     }
     this.wfmInBandMeanP = inSamples > 0 ? inBandSumP / inSamples : 0;
-    this.updateEqGate(inBandSumP, chanSumP, inSamples);
+    this.eqGateTailP = tailSumP; this.eqGateTailTilt = tailTilt; this.eqGatePrevI = chanI; this.eqGatePrevQ = chanQ;
+    this.updateEqGate(inBandSumP, chanSumP, chanTilt - inBandTilt, inSamples);
     return out;
   }
 

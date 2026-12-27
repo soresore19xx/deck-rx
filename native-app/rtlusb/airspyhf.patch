@@ -1,8 +1,8 @@
 diff --git a/libairspyhf/src/airspyhf.c b/libairspyhf/src/airspyhf.c
-index a4400f6..df0d8a5 100644
+index a4400f6..a4af760 100644
 --- a/libairspyhf/src/airspyhf.c
 +++ b/libairspyhf/src/airspyhf.c
-@@ -313,6 +313,14 @@ static inline void rotate_complex(airspyhf_complex_float_t *vec, const airspyhf_
+@@ -313,6 +313,30 @@ static inline void rotate_complex(airspyhf_complex_float_t *vec, const airspyhf_
  	multiply_complex_real(vec, norm);
  }
  
@@ -10,19 +10,44 @@ index a4400f6..df0d8a5 100644
 + * wander from block to block, and on a wide FM signal that wandering is
 + * heard: about 10 dB more noise in the quiet band between programme and
 + * pilot at 912 kHz than at 456 kHz (low IF), back to within 2 dB with the
-+ * correction skipped (measured 2026-10-25, iPad Pro, HF+ R5.0.1). */
++ * correction skipped (measured 2026-10-25, iPad Pro, HF+ R5.0.1).
++ *
++ * The correction is also the only place the device's constant offset is
++ * removed, so skipping it left that in: a carrier 5 kHz off the station at
++ * 912 kHz, heard as crackle. While the correction is skipped the offset is
++ * tracked slowly and subtracted instead (deckrx_dc.h), at every rate: the
++ * low-IF rates carry the same offset on the station's centre and nothing
++ * here ever removed it. */
++#include "deckrx_dc.h"
 +static volatile int deckrx_skip_iq_balancer = 0;
-+void airspyhf_deckrx_skip_iq_balancer(int skip) { deckrx_skip_iq_balancer = skip ? 1 : 0; }
++static volatile int deckrx_dc_start_over = 1;
++static deckrx_dc_t deckrx_dc;
++void airspyhf_deckrx_skip_iq_balancer(int skip)
++{
++	/* Coming back to FM: the estimate is from before, and the band, the
++	 * attenuator and the rate may all have moved since. */
++	if (skip && !deckrx_skip_iq_balancer) deckrx_dc_start_over = 1;
++	deckrx_skip_iq_balancer = skip ? 1 : 0;
++}
 +
  static void convert_samples(airspyhf_device_t* device, airspyhf_complex_int16_t *src, airspyhf_complex_float_t *dest, int count)
  {
  	const float scale = 1.0f / 32768;
-@@ -333,7 +341,7 @@ static void convert_samples(airspyhf_device_t* device, airspyhf_complex_int16_t
+@@ -333,7 +357,16 @@ static void convert_samples(airspyhf_device_t* device, airspyhf_complex_int16_t
  
  	if (device->enable_dsp)
  	{
 -		if (!device->is_low_if)
-+		if (!device->is_low_if && !deckrx_skip_iq_balancer)
++		if (deckrx_skip_iq_balancer)
++		{
++			if (deckrx_dc_start_over)
++			{
++				deckrx_dc_start_over = 0;
++				deckrx_dc_restart(&deckrx_dc);
++			}
++			deckrx_dc_cancel(&deckrx_dc, (float *) dest, count, device->current_samplerate);
++		}
++		else if (!device->is_low_if)
  		{
  			// Zero IF requires external IQ correction
  			iq_balancer_process(device->iq_balancer, dest, count, 0);

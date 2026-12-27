@@ -84,6 +84,8 @@ git -C "$AH" checkout --quiet "$AIRSPYHF_COMMIT" \
 # block from the new estimate back to the old one (the weights were the wrong
 # way round), and airspyhf_deckrx_skip_iq_balancer() turns that correction
 # off, which the app does for broadcast FM - see the comment in the patch.
+# While it is off the device's constant offset is removed by deckrx_dc.h
+# (next to this script, included by the patched airspyhf.c).
 git -C "$AH" apply "$HERE/airspyhf.patch" \
   || { echo "ERROR: airspyhf.patch does not apply"; exit 1; }
 

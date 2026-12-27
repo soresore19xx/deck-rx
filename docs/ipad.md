@@ -202,6 +202,15 @@ measure the same (-70 dB). Everything else keeps the correction, which holds
 strong stations' images down. The same patch fixes the correction's ramp
 (the weights were reversed, so each update stepped at a block boundary).
 
+The correction was also what removed the HF+'s constant offset, a thin line
+that shows in the middle of the spectrum (5 kHz to the right of it at
+912 kHz). Left in under a broadcast FM station it crackles, most of all at
+912 kHz. So for WFM the patched library takes the offset out by itself,
+slowly enough that the station passing over it is not touched, at every
+rate. Measured 2026-12-27 on a strong station: the line was 22 dB under it.
+Taking it out of that recording took 56 bursts in 33 s out of the audio at
+912 kHz, and with the patch the line is no longer in the stream at any rate.
+
 ## When the SpyServer is on the other segment
 
 A tablet on a wired adapter is usually on a different subnet from its Wi-Fi,

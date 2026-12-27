@@ -26,8 +26,10 @@ int deckrx_usb_present(uint16_t vid, uint16_t pid);
  * a build that carries the HF+. */
 void deckrx_hf_stats(uint64_t *ringDrop, uint64_t *lapped);
 
-/* libairspyhf with airspyhf.patch: skip the zero-IF IQ correction (broadcast
- * FM), or run it again. Only in a build that carries the HF+. */
+/* libairspyhf with airspyhf.patch, for broadcast FM: skip the zero-IF IQ
+ * correction and remove the device's constant offset slowly instead, at
+ * every rate (deckrx_dc.h). 0 puts the library back as it came. Only in a
+ * build that carries the HF+. */
 void airspyhf_deckrx_skip_iq_balancer(int skip);
 
 #ifdef __cplusplus

@@ -44,4 +44,14 @@ echo "==> running ..."
 "$OUT"
 rc=$?
 rm -f "$OUT"
+
+# The one piece of C that is ours inside libairspyhf (rtlusb/airspyhf.patch
+# includes it): the slow DC removal for broadcast FM. Needs nothing fetched.
+echo "==> dc_test ..."
+if ( cd "$HERE" && xcrun clang -O2 -Wall -I rtlusb Tests/dc_test.c -o "$OUT-dc" -lm ); then
+  "$OUT-dc" || rc=1
+  rm -f "$OUT-dc"
+else
+  echo "ERROR: dc_test build failed"; rc=1
+fi
 exit $rc

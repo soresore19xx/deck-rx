@@ -78,3 +78,12 @@ per-block ramp had its weights reversed (each update stepped at a block
 boundary), and `airspyhf_deckrx_skip_iq_balancer()` turns that correction off,
 which the app does for broadcast FM — on wide FM the correction's wandering
 estimate is heard as crackle at 912 kHz, the zero-IF rate (docs/ipad.md).
+
+That correction was also the only thing removing the HF+'s constant offset, so
+while it is off the patched library removes the offset itself, slowly
+(`deckrx_dc.h`, a header of ours the patch includes; `Tests/dc_test.c` tests
+it and `run-tests.sh` runs that). It does so at every rate: at the low-IF
+rates the same offset sits on the station's centre, and the library never
+removed it there. Left in, it is a steady carrier about 22 dB under a strong
+station — 5 kHz off its centre at 912 kHz, where it beats with the programme
+and crackles.

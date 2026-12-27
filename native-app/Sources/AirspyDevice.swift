@@ -128,8 +128,12 @@ final class AirspyDevice: IQSource {
 
 #if AIRSPYHF_PATCHED
     /// The library's zero-IF IQ correction off (broadcast FM) or on, through
-    /// rtlusb/airspyhf.patch. A library-wide switch, so a static here: the
-    /// library is reached from this file only.
+    /// rtlusb/airspyhf.patch. While it is off the library takes the device's
+    /// constant offset out slowly instead (rtlusb/deckrx_dc.h), at every rate:
+    /// the correction was the only thing removing it, and left in it is a
+    /// carrier 5 kHz off the station at 912 kHz — crackle on FM. A
+    /// library-wide switch, so a static here: the library is reached from
+    /// this file only.
     static func skipIqCorrection(_ skip: Bool) {
         airspyhf_deckrx_skip_iq_balancer(skip ? 1 : 0)
     }

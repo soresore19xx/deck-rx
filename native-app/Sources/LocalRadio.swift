@@ -288,8 +288,11 @@ final class LocalRadio {
             // The HF+'s zero-IF IQ correction is heard as noise on broadcast
             // FM (rtlusb/airspyhf.patch); it stays on for everything else,
             // where it keeps strong stations' images down. A switch inside
-            // the library, so it applies whichever rate the device runs at
-            // and costs nothing at the low-IF rates, where it never runs.
+            // the library, so it applies whichever rate the device runs at.
+            // The same switch has the library remove the HF+'s constant
+            // offset slowly instead (rtlusb/deckrx_dc.h): the correction was
+            // the only thing taking it out at 912 kHz, and nothing took it
+            // out at the low-IF rates.
             AirspyDevice.skipIqCorrection(mode == 1)
 #endif
             // spyService.ts:1135 and :1168. Crossing the AM boundary changes

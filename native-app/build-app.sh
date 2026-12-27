@@ -261,14 +261,16 @@ MODMAP
   echo "USB: linking $AIRSPYHF_PREFIX/lib/libairspyhf.a (arm64 slice only)"
   # The library as rtlusb/build-driver.sh fetched and patched it, when it is
   # there (rtlusb/airspyhf.patch): its zero-IF IQ correction is heard as
-  # crackle on broadcast FM at 912 kHz, and the patch lets the app skip it.
+  # crackle on broadcast FM at 912 kHz, and the patch lets the app skip it
+  # and take the device's constant offset out slowly instead
+  # (rtlusb/deckrx_dc.h, which the patched airspyhf.c includes).
   # Compiled against MacPorts' libusb, in place of MacPorts' libairspyhf.a.
   AHS="$HERE/rtlusb/build/airspyhf/libairspyhf/src"
   if [ -f "$AHS/airspyhf.c" ] && grep -q airspyhf_deckrx_skip_iq_balancer "$AHS/airspyhf.c"; then
     AHO="$HERE/.airspyhf/obj"
     mkdir -p "$AHO" || exit 1
     for c in airspyhf iqbalancer; do
-      xcrun clang -c "$AHS/$c.c" -I "$AHS" -I "$AIRSPYHF_PREFIX/include/libusb-1.0" \
+      xcrun clang -c "$AHS/$c.c" -I "$AHS" -I "$AIRSPYHF_PREFIX/include/libusb-1.0" -I "$HERE/rtlusb" \
           -target arm64-apple-macos12.0 -O2 -w -o "$AHO/$c.o" \
         || { echo "ERROR: $c.c failed"; exit 1; }
     done

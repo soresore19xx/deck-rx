@@ -10,7 +10,9 @@
 extern "C" {
 #endif
 
-/* Skip the zero-IF IQ correction (broadcast FM), or run it again. */
+/* Broadcast FM: skip the zero-IF IQ correction and remove the device's
+ * constant offset slowly instead, at every rate (deckrx_dc.h). 0 puts the
+ * library back as it came. */
 void airspyhf_deckrx_skip_iq_balancer(int skip);
 
 #ifdef __cplusplus
